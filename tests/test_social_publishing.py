@@ -1,10 +1,5 @@
-import io
 import json
 import os
-import unittest
-from contextlib import ExitStack, redirect_stdout
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from requests import Response
@@ -14,6 +9,7 @@ import main
 import post_history
 from post import PublishHistoryError, post
 from social_proxy import PublishRequest, PublishResult, PublishStatus, SocialError, SocialProxy
+from tests.support import PublisherTestCase
 
 
 _TEXT = "Example model uses less memory. #AI"
@@ -35,19 +31,11 @@ def _x_response(status: int, payload: object) -> Response:
     return response
 
 
-class SocialPublishingTests(unittest.TestCase):
+class SocialPublishingTests(PublisherTestCase):
     def setUp(self) -> None:
-        stack = ExitStack()
-        self.addCleanup(stack.close)
-        directory = Path(stack.enter_context(TemporaryDirectory()))
-        self.history = directory / "log.jsonl"
-        self.legacy_history = directory / "log.json"
-        stack.enter_context(patch.multiple(
-            post_history, LOG_PATH=self.history, LEGACY_LOG_PATH=self.legacy_history
-        ))
-        stack.enter_context(patch.dict(os.environ, _ENVIRONMENT))
-        self.output = stack.enter_context(redirect_stdout(io.StringIO()))
-        self.http_request = stack.enter_context(patch("requests.sessions.Session.request"))
+        super().setUp()
+        self.stack.enter_context(patch.dict(os.environ, _ENVIRONMENT))
+        self.http_request = self.stack.enter_context(patch("requests.sessions.Session.request"))
         self.http_request.side_effect = AssertionError("Unexpected HTTP request")
 
     def test_proxy_returns_post_id(self) -> None:
@@ -84,6 +72,22 @@ class SocialPublishingTests(unittest.TestCase):
         self.assertEqual(entry["source_url"], _SOURCE)
         self.assertIn("Posted to X", self.output.getvalue())
         self.assertIn("already in the recent history", self.output.getvalue())
+
+    def test_publisher_keeps_legacy_records_when_it_adds_a_post(self) -> None:
+        old_post = {"date": "2020-01-01", "post": "Example team tests a new tool. #AI"}
+        legacy = json.dumps({"posts": [old_post]})
+        self.legacy_history.write_text(legacy, encoding="utf-8")
+        self.http_request.side_effect = None
+        self.http_request.return_value = _x_response(201, {"data": {"id": _POST_ID}})
+
+        post(_TEXT, source_url=_SOURCE)
+
+        first, second = post_history.load_recent_posts()
+        self.assertEqual(first, old_post)
+        self.assertEqual(second["post"], _TEXT)
+        self.assertEqual(second["source_url"], _SOURCE)
+        self.assertEqual(self.legacy_history.read_text(encoding="utf-8"), legacy)
+        self.http_request.assert_called_once()
 
     def test_rejection_does_not_write_history(self) -> None:
         self.http_request.side_effect = None

@@ -76,13 +76,23 @@ If X returns `402 Payment Required` with depleted credits, check the [X Develope
 
 If the result is unknown, check your X account before you try again. If X accepted the post and the history write failed, the error shows the post ID. Check your X account and the local history before you run the command again.
 
-## Test X publishing
+## Run the unit tests
+
+On Ubuntu, run `make test` from the project directory to run pytest. Make uses the project's Ubuntu test environment if it exists. To prepare it on a new Ubuntu system, install `python3-venv` if necessary. Then run these commands:
+
+```bash
+python3 -m venv .venv/make-test-ubuntu
+.venv/make-test-ubuntu/bin/python3 -m pip install python-dotenv tweepy pytest
+make test
+```
+
+In PowerShell, run:
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
-The tests use simulated X responses and temporary history files. The tests make no API calls.
+The tests do not need credentials or network access. They use simulated responses from Free News API, Codex, and X. They use temporary files for current and legacy history. The tests block network connections and process launches.
 
 ## Review publish history
 
