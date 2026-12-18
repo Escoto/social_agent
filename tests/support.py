@@ -1,0 +1,39 @@
+import io
+import os
+import unittest
+from contextlib import ExitStack, redirect_stdout
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+import post_history
+from post_creation import candidates, drafting
+
+
+class PublisherTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        directory = Path(self.stack.enter_context(TemporaryDirectory()))
+        self.history = directory / "log.jsonl"
+        self.legacy_history = directory / "log.json"
+        self.stack.enter_context(patch.multiple(
+            post_history, LOG_PATH=self.history, LEGACY_LOG_PATH=self.legacy_history
+        ))
+        self.stack.enter_context(patch.dict(os.environ, {}, clear=True))
+        self.stack.enter_context(patch.object(candidates, "ENV_FILE", directory / ".env"))
+        self.stack.enter_context(patch.object(drafting, "ENV_FILE", directory / ".env"))
+        self.output = self.stack.enter_context(redirect_stdout(io.StringIO()))
+
+        for target in (
+            "socket.getaddrinfo",
+            "socket.socket.connect",
+            "socket.socket.connect_ex",
+            "requests.sessions.Session.request",
+            "subprocess.Popen",
+            "builtins.input",
+        ):
+            guard = self.stack.enter_context(patch(
+                target, side_effect=AssertionError(f"Unexpected call to {target}")
+            ))
+            self.addCleanup(guard.assert_not_called)
