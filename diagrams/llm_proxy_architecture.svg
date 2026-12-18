@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title description">
+  <title id="title">LLM proxy architecture</title>
+  <desc id="description">The news script sends instructions, context, and an output schema to the LLM proxy. The proxy uses a registry of factories to select a backend and returns a JSON object to the script. Codex CLI is implemented. Claude Code and Unity Gateway are future adapters. The news script handles validation, publication approval, and history.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="strokeWidth">
+      <path d="M0 0 7 3.5 0 7z" fill="#546981"/>
+    </marker>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #182b42; }
+      .title { font-size: 34px; font-weight: 720; }
+      .subtitle { font-size: 16px; fill: #40546c; }
+      .heading { font-size: 18px; font-weight: 700; }
+      .body { font-size: 14px; fill: #40546c; }
+      .mono { font-family: Consolas, monospace; font-size: 13px; fill: #364e6c; }
+      .label { font-size: 12px; font-weight: 650; fill: #40546c; }
+      .package { fill: #edf4ff; stroke: #91a9c7; stroke-width: 1.5; }
+      .node { fill: #fff; stroke: #a2b3c9; stroke-width: 1.5; }
+      .active { fill: #eaf8f1; stroke: #78aa92; }
+      .future { fill: #f7f9fc; stroke-dasharray: 5 4; }
+      .edge { fill: none; stroke: #546981; stroke-width: 1.6; stroke-linejoin: round; marker-end: url(#arrow); }
+      .both { marker-start: url(#arrow); }
+      .planned { stroke-dasharray: 5 4; }
+    </style>
+  </defs>
+  <rect width="1200" height="630" fill="#f7f9fc"/>
+  <text x="44" y="58" class="title">One drafting interface, multiple backends</text>
+  <text x="44" y="85" class="subtitle">The news publisher defines what to write. Each backend defines how to request it.</text>
+
+  <rect x="346" y="115" width="557" height="430" rx="18" class="package"/>
+  <text x="368" y="145" class="heading">llm_proxy/</text>
+  <text x="468" y="145" class="body">Independent Python library directory</text>
+
+  <rect x="44" y="248" width="233" height="158" rx="12" class="node"/>
+  <text x="63" y="279" class="heading">News publisher</text>
+  <text x="63" y="303" class="mono">post_creation/drafting.py</text>
+  <text x="63" y="333" class="body">Draft the post or repair its tags.</text>
+  <text x="63" y="356" class="body">Validate output and keep the</text>
+  <text x="63" y="376" class="body">source URL local.</text>
+
+  <path d="M280 327 H365" class="edge both"/>
+  <text x="313" y="311" text-anchor="middle" class="label">JSON</text>
+  <text x="313" y="352" text-anchor="middle" class="label">request / reply</text>
+
+  <rect x="369" y="168" width="236" height="56" rx="10" class="node"/>
+  <text x="386" y="190" class="label">SELECT AT STARTUP</text>
+  <text x="386" y="210" class="mono">LLM_BACKEND · LLM_MODEL</text>
+  <path d="M487 224 V248" class="edge"/>
+
+  <rect x="369" y="248" width="236" height="158" rx="12" class="node"/>
+  <text x="386" y="279" class="heading">Proxy and factory registry</text>
+  <text x="386" y="303" class="mono">generate_json(…)</text>
+  <text x="386" y="333" class="body">Select one registered backend.</text>
+  <text x="386" y="356" class="body">Pass instructions, context and</text>
+  <text x="386" y="376" class="body">schema. Return a JSON object.</text>
+
+  <path d="M608 327 H649" class="edge both"/>
+  <path d="M626 327 V207 H649 M626 327 V447 H649" class="edge planned"/>
+
+  <rect x="652" y="163" width="228" height="88" rx="12" class="node future"/>
+  <text x="669" y="194" class="heading">Claude Code adapter</text>
+  <text x="669" y="220" class="label">Future backend</text>
+  <rect x="652" y="277" width="228" height="100" rx="12" class="node active"/>
+  <text x="669" y="306" class="heading">Codex adapter</text>
+  <text x="669" y="329" class="mono">backends/codex.py</text>
+  <text x="669" y="354" class="body">CLI flags, auth, JSON parsing</text>
+  <rect x="652" y="403" width="228" height="88" rx="12" class="node future"/>
+  <text x="669" y="434" class="heading">Unity Gateway adapter</text>
+  <text x="669" y="460" class="label">Future backend</text>
+
+  <path d="M883 207 H944" class="edge planned"/>
+  <path d="M883 327 H944" class="edge both"/>
+  <path d="M883 447 H944" class="edge planned"/>
+  <rect x="947" y="176" width="209" height="62" rx="11" class="node future"/>
+  <text x="965" y="213" class="heading">Claude Code</text>
+  <rect x="947" y="296" width="209" height="62" rx="11" class="node active"/>
+  <text x="965" y="322" class="heading">Codex CLI</text>
+  <text x="965" y="344" class="mono">codex exec</text>
+  <rect x="947" y="416" width="209" height="62" rx="11" class="node future"/>
+  <text x="965" y="453" class="heading">Unity Gateway</text>
+
+  <path d="M160 406 V435" class="edge"/>
+  <rect x="44" y="435" width="233" height="89" rx="12" class="node"/>
+  <text x="63" y="465" class="heading">Preview or publish</text>
+  <text x="63" y="491" class="body">Ask for approval before X.</text>
+  <text x="63" y="511" class="body">Log successful publishes.</text>
+
+  <text x="44" y="589" class="heading">To add a backend</text>
+  <text x="207" y="589" class="body">Implement the JSON contract, register a factory, and select it in configuration. The news script uses the same call.</text>
+</svg>

@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1144" viewBox="0 0 1280 1144" role="img" aria-labelledby="title description">
+  <title id="title">Tech and AI news to X</title>
+  <desc id="description">Both entry points fetch technology articles about AI through Free News API and use Codex CLI to draft from the articles and the latest fifteen posts. Python validates the draft and keeps the source URL separate. Preview prints the draft and its original article URL. The publishing command asks for confirmation before sending text only to X and appends accepted posts with their original URLs to a JSON Lines archive.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth">
+      <path d="M0 0 8 4 0 8z" fill="#576a84"/>
+    </marker>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #142238; }
+      .title { font-size: 34px; font-weight: 720; }
+      .intro { font-size: 16px; fill: #475b73; }
+      .heading { font-size: 18px; font-weight: 700; }
+      .small-heading { font-size: 16px; font-weight: 700; }
+      .body { font-size: 14px; fill: #344861; }
+      .mono { font-family: Consolas, monospace; font-size: 13px; fill: #344861; }
+      .edge-label { font-size: 12px; font-weight: 600; fill: #475b73; }
+      .node { fill: #ffffff; stroke: #b8c5d5; stroke-width: 1.4; }
+      .shared { fill: #edf4ff; stroke: #8eaedf; }
+      .preview { fill: #f3efff; stroke: #a795da; }
+      .publish { fill: #eaf8f1; stroke: #77aa91; }
+      .failure { fill: #fff1ed; stroke: #d49b8e; }
+      .edge, .join { fill: none; stroke: #576a84; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      .edge { marker-end: url(#arrow); }
+      .dashed { stroke-dasharray: 4 4; }
+    </style>
+  </defs>
+
+  <rect width="1280" height="1144" fill="#f7f9fc"/>
+  <text x="52" y="62" class="title">Tech and AI news to X</text>
+  <text x="52" y="88" class="intro">Each command generates a fresh draft. The article URL stays separate from the post text.</text>
+
+  <!-- Entry points merge into the shared drafting flow. -->
+  <rect x="52" y="119" width="544" height="65" rx="12" class="node preview"/>
+  <text x="74" y="146" class="heading">Preview</text>
+  <text x="74" y="167" class="mono">python -m post_creation</text>
+  <rect x="684" y="119" width="544" height="65" rx="12" class="node publish"/>
+  <text x="706" y="146" class="heading">Review and publish</text>
+  <text x="706" y="167" class="mono">python main.py</text>
+  <path class="join" d="M324 184 V203 H956 V184"/>
+  <path class="edge" d="M640 203 V222"/>
+
+  <rect x="354" y="222" width="572" height="108" rx="12" class="node shared"/>
+  <text x="376" y="251" class="heading">Find candidate articles</text>
+  <text x="376" y="273" class="mono">post_creation.candidates → news_proxy → selected sources</text>
+  <text x="376" y="296" class="body">Search English technology publishers for AI news from the past 7 days.</text>
+  <text x="376" y="315" class="body">Keep headlines, summaries, publishers, dates, and original URLs.</text>
+
+  <rect x="52" y="237" width="266" height="81" rx="10" class="node"/>
+  <text x="70" y="261" class="small-heading">News settings</text>
+  <text x="70" y="282" class="mono">X_POSTING_FREENEWS_API_TOKEN</text>
+  <text x="70" y="302" class="mono">NEWS_QUERY defaults to AI</text>
+  <path class="edge dashed" d="M318 276 H354"/>
+  <path class="edge" d="M640 330 V366"/>
+
+  <rect x="354" y="366" width="572" height="120" rx="12" class="node shared"/>
+  <text x="376" y="395" class="heading">Draft through the LLM proxy</text>
+  <text x="376" y="417" class="mono">post_creation.drafting → llm_proxy → configured backend</text>
+  <text x="376" y="440" class="body">Send candidate stories and recent posts. The default backend is Codex CLI.</text>
+  <text x="376" y="459" class="body">Prefer fresh stories. Revisit important stories only when there is a new angle.</text>
+  <text x="376" y="478" class="body">Return the draft, 1 or 2 hashtags, source number, and any revisit reason.</text>
+
+  <rect x="962" y="375" width="266" height="102" rx="10" class="node"/>
+  <text x="980" y="399" class="small-heading">Read the end of log.jsonl</text>
+  <text x="980" y="420" class="body">Load the latest 15 successful posts.</text>
+  <text x="980" y="439" class="body">Mark articles whose original links</text>
+  <text x="980" y="458" class="body">already appear in the history.</text>
+  <path class="edge dashed" d="M962 425 H926"/>
+  <path class="edge" d="M640 486 V522"/>
+
+  <rect x="354" y="522" width="572" height="117" rx="12" class="node shared"/>
+  <text x="376" y="551" class="heading">Validate and assemble the post</text>
+  <text x="376" y="575" class="body">Check the source number and require 1 or 2 distinct, valid hashtags.</text>
+  <text x="376" y="594" class="body">Reject links, mentions, and drafts over 280 with hashtags included.</text>
+  <text x="376" y="613" class="body">Block repeated text even if hashtags changed. A known link needs a reason.</text>
+  <text x="376" y="632" class="mono">Output: (post_text, source_url)</text>
+
+  <rect x="52" y="537" width="266" height="81" rx="10" class="node shared"/>
+  <text x="70" y="561" class="small-heading">Retry invalid hashtags once</text>
+  <text x="70" y="582" class="body">Request tags through the same proxy.</text>
+  <text x="70" y="601" class="body">Keep the draft wording and source.</text>
+  <path class="edge dashed" d="M354 577 H318"/>
+
+  <rect x="962" y="537" width="266" height="81" rx="10" class="node failure"/>
+  <text x="980" y="561" class="small-heading">Stop before publishing</text>
+  <text x="980" y="582" class="body">Report fetch or drafting errors,</text>
+  <text x="980" y="601" class="body">unsuitable stories, or invalid drafts.</text>
+  <path class="edge dashed" d="M926 577 H962"/>
+
+  <!-- Each command keeps its own destination after drafting. -->
+  <path class="join" d="M640 639 V661 H324 M640 661 H956"/>
+  <path class="edge" d="M324 661 V686"/>
+  <path class="edge" d="M956 661 V686"/>
+  <text x="339" y="679" class="edge-label">Preview command</text>
+  <text x="971" y="679" class="edge-label">Publish command</text>
+
+  <rect x="52" y="686" width="544" height="84" rx="12" class="node preview"/>
+  <text x="74" y="715" class="heading">Print the preview</text>
+  <text x="74" y="739" class="body">Show the post text and article source on separate lines.</text>
+  <text x="74" y="758" class="body">Preview ends without sending anything to X or writing history.</text>
+
+  <rect x="684" y="686" width="544" height="84" rx="12" class="node publish"/>
+  <text x="706" y="715" class="heading">Approve the exact draft</text>
+  <text x="706" y="739" class="body">Show the post and its source. Ask for explicit approval in the terminal.</text>
+  <text x="706" y="758" class="body">Cancel if approval is withheld. Recheck for links and duplicate text.</text>
+
+  <path class="edge" d="M956 770 V814"/>
+  <text x="971" y="797" class="edge-label">Approved and checks pass</text>
+  <rect x="684" y="814" width="544" height="101" rx="12" class="node publish"/>
+  <text x="706" y="843" class="heading">Send text to the X API</text>
+  <text x="706" y="866" class="mono">Tweepy Client.create_tweet(text=post_text)</text>
+  <text x="706" y="889" class="body">Use the X app and user credentials. Send the draft with its hashtags.</text>
+  <text x="706" y="908" class="body">The article URL stays local.</text>
+
+  <path class="join" d="M956 915 V936 H815 M956 936 H1097"/>
+  <path class="edge" d="M815 936 V973"/>
+  <path class="edge" d="M1097 936 V973"/>
+  <text x="827" y="961" class="edge-label">Accepted</text>
+  <text x="1109" y="961" class="edge-label">Rejected</text>
+
+  <rect x="684" y="973" width="262" height="105" rx="12" class="node publish"/>
+  <text x="704" y="1000" class="small-heading">Append to log.jsonl</text>
+  <text x="704" y="1023" class="body">Save UTC date, text, and source URL.</text>
+  <text x="704" y="1042" class="body">Keep the full publish history.</text>
+  <text x="704" y="1061" class="mono">Then print: Posted to X</text>
+  <rect x="966" y="973" width="262" height="105" rx="12" class="node failure"/>
+  <text x="986" y="1000" class="small-heading">Report the X error</text>
+  <text x="986" y="1023" class="body">Exit with an error and add no entry.</text>
+  <text x="986" y="1042" class="body">HTTP 402 points to the X API</text>
+  <text x="986" y="1061" class="body">credit balance.</text>
+  <text x="684" y="1105" class="body">If the log write fails after X accepts the post, the post is already live.</text>
+</svg>

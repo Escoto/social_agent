@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="510" viewBox="0 0 1160 510" role="img" aria-labelledby="title description">
+  <title id="title">News fetching architecture</title>
+  <desc id="description">The news publisher sends a query to the independent News Proxy library. The proxy uses its registry of factories to select one or several sources. The Free News API adapter is implemented. Additional sources can be registered later. The proxy combines the returned articles and the publisher handles everything after retrieval.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="strokeWidth">
+      <path d="M0 0 7 3.5 0 7z" fill="#546981"/>
+    </marker>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #182b42; }
+      .title { font-size: 34px; font-weight: 720; }
+      .heading { font-size: 18px; font-weight: 700; }
+      .body { font-size: 14px; fill: #40546c; }
+      .mono { font-family: Consolas, monospace; font-size: 13px; fill: #364e6c; }
+      .label { font-size: 12px; font-weight: 650; fill: #40546c; }
+      .package { fill: #edf4ff; stroke: #91a9c7; stroke-width: 1.5; }
+      .node { fill: #fff; stroke: #a2b3c9; stroke-width: 1.5; }
+      .active { fill: #eaf8f1; stroke: #78aa92; }
+      .future { fill: #f7f9fc; stroke-dasharray: 5 4; }
+      .edge { fill: none; stroke: #546981; stroke-width: 1.6; stroke-linejoin: round; marker-end: url(#arrow); }
+      .both { marker-start: url(#arrow); }
+      .planned { stroke-dasharray: 5 4; }
+    </style>
+  </defs>
+  <rect width="1160" height="510" fill="#f7f9fc"/>
+  <text x="42" y="58" class="title">One news query, one or more sources</text>
+  <text x="42" y="85" class="body">The library returns articles. The publisher decides what to do with them.</text>
+
+  <rect x="337" y="110" width="552" height="326" rx="18" class="package"/>
+  <text x="358" y="140" class="heading">news_proxy/</text>
+  <text x="473" y="140" class="body">Independent Python library directory</text>
+
+  <rect x="42" y="202" width="221" height="142" rx="12" class="node"/>
+  <text x="61" y="232" class="heading">News publisher</text>
+  <text x="61" y="257" class="mono">post_creation/candidates.py</text>
+  <text x="61" y="285" class="body">Set the query and filters.</text>
+  <text x="61" y="308" class="body">Prepare candidates, draft,</text>
+  <text x="61" y="328" class="body">approve, publish, and log.</text>
+  <path d="M266 273 H355" class="edge both"/>
+  <text x="309" y="258" text-anchor="middle" class="label">NewsQuery</text>
+  <text x="309" y="297" text-anchor="middle" class="label">Article list</text>
+
+  <rect x="358" y="160" width="228" height="54" rx="10" class="node"/>
+  <text x="375" y="181" class="label">SOURCE CONFIGURATION</text>
+  <text x="375" y="201" class="mono">NEWS_SOURCES</text>
+  <path d="M472 214 V235" class="edge"/>
+
+  <rect x="358" y="235" width="228" height="152" rx="12" class="node"/>
+  <text x="375" y="263" class="heading">Source proxy and registry</text>
+  <text x="375" y="286" class="mono">search(query)</text>
+  <text x="375" y="313" class="body">Build the selected adapters.</text>
+  <text x="375" y="335" class="body">Interleave ranked results.</text>
+  <text x="375" y="357" class="body">Remove duplicate URLs</text>
+  <text x="375" y="377" class="body">and apply the result limit.</text>
+
+  <path d="M589 273 H612 V216 H637" class="edge both"/>
+  <path d="M589 333 H637" class="edge both planned"/>
+  <rect x="640" y="165" width="229" height="102" rx="12" class="node active"/>
+  <text x="657" y="196" class="heading">Free News API adapter</text>
+  <text x="657" y="221" class="mono">sources/freenews.py</text>
+  <text x="657" y="246" class="body">MCP request and field mapping</text>
+  <rect x="640" y="285" width="229" height="96" rx="12" class="node future"/>
+  <text x="657" y="316" class="heading">Additional source adapter</text>
+  <text x="657" y="342" class="body">Same search and article contract.</text>
+  <text x="657" y="363" class="label">Future source</text>
+
+  <path d="M872 216 H931" class="edge both"/>
+  <path d="M872 333 H931" class="edge both planned"/>
+  <rect x="934" y="184" width="184" height="64" rx="11" class="node active"/>
+  <text x="951" y="210" class="heading">Free News API</text>
+  <text x="951" y="232" class="mono">news_get_search</text>
+  <rect x="934" y="301" width="184" height="64" rx="11" class="node future"/>
+  <text x="951" y="339" class="heading">News API or feed</text>
+
+  <text x="42" y="474" class="heading">Switch or combine</text>
+  <text x="215" y="474" class="body">Choose one registered source, or list several in order. The publisher still calls the same search interface.</text>
+</svg>
