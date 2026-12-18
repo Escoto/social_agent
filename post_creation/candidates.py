@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
 
-from news_proxy import NewsProxy, NewsQuery, NewsSettings
+from news_proxy import Article, NewsProxy, NewsQuery, NewsSettings
 
 from ._config import ENV_FILE
 
@@ -18,16 +18,22 @@ class NoUsableArticles(RuntimeError):
     """The search returned no articles that the publisher can use."""
 
 
-def get_top_ai_story() -> str:
-    """Return recent news candidates as a JSON string for the console and drafter."""
-    settings = NewsSettings(
+def news_settings() -> NewsSettings:
+    return NewsSettings(
         dotenv_values(ENV_FILE),
         environment_aliases={
             "FREENEWS_API_KEY": FREENEWS_TOKEN_ENV,
             "FREENEWS_API_TOKEN": FREENEWS_TOKEN_ENV,
         },
     )
-    query = settings.get("NEWS_QUERY", "FREENEWS_QUERY") or DEFAULT_QUERY
+
+
+def default_news_query(settings: NewsSettings) -> str:
+    return settings.get("NEWS_QUERY", "FREENEWS_QUERY") or DEFAULT_QUERY
+
+
+def search_candidates(settings: NewsSettings, query: str) -> list[Article]:
+    """Search with the publisher's news settings and return usable articles."""
     candidates = NewsProxy(settings=settings).search(
         NewsQuery(text=query, topic="technology", language="en", lookback_days=7, limit=12)
     )
@@ -48,17 +54,36 @@ def get_top_ai_story() -> str:
             or any(char.isspace() or ord(char) < 32 for char in url)
         ):
             continue
-        articles.append({
-            "source_number": len(articles) + 1,
-            "title": title[:300],
-            "summary": candidate.summary[:600],
-            "publisher": candidate.publisher or link.hostname,
-            "published_at": candidate.published_at,
-            "url": url,
-        })
+        articles.append(Article(
+            title=title[:300],
+            summary=candidate.summary[:600],
+            publisher=candidate.publisher or link.hostname,
+            published_at=candidate.published_at,
+            url=url,
+        ))
+    return articles
 
+
+def serialize_candidates(articles: list[Article]) -> str:
+    return json.dumps([
+        {
+            "source_number": number,
+            "title": article.title,
+            "summary": article.summary,
+            "publisher": article.publisher,
+            "published_at": article.published_at,
+            "url": article.url,
+        }
+        for number, article in enumerate(articles, start=1)
+    ], ensure_ascii=False, indent=2)
+
+
+def get_top_ai_story() -> str:
+    """Return recent news candidates as a JSON string for the console and drafter."""
+    settings = news_settings()
+    articles = search_candidates(settings, default_news_query(settings))
     if not articles:
         raise NoUsableArticles(
             "The configured news sources returned no usable stories. Try adjusting NEWS_QUERY."
         )
-    return json.dumps(articles, ensure_ascii=False, indent=2)
+    return serialize_candidates(articles)

@@ -20,6 +20,7 @@ LINK_PATTERN = re.compile(
     r"[a-z][a-z0-9+.-]*://|www\.|\b[\w-]+(?:\.[\w-]+)*\.[^\W\d_]{2,}\b",
     re.IGNORECASE,
 )
+ArticleKey = tuple[str, str, tuple[tuple[str, str], ...]]
 
 
 def contains_link(text: str) -> bool:
@@ -144,7 +145,7 @@ def was_posted(post: str, recent_posts: list[dict[str, str]]) -> bool:
     )
 
 
-def article_key(post_or_url: str):
+def article_key(post_or_url: str) -> ArticleKey | None:
     """Compare publisher links while ignoring common tracking parameters."""
     match = TRAILING_URL.search(post_or_url)
     if not match:
@@ -162,6 +163,14 @@ def article_key(post_or_url: str):
         if not key.lower().startswith("utm_") and key.lower() not in {"fbclid", "gclid"}
     ))
     return link.hostname.removeprefix("www."), link.path.rstrip("/"), query
+
+
+def recent_article_keys(recent_posts: list[dict[str, str]]) -> set[ArticleKey]:
+    return {
+        key
+        for entry in recent_posts
+        if (key := article_key(entry.get("source_url") or entry["post"])) is not None
+    }
 
 
 if __name__ == "__main__":
