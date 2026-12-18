@@ -46,6 +46,15 @@ DRAFT_INSTRUCTIONS = (
     "Keep the body and appended hashtags within 270 characters total. Return the matching "
     "1-based source_number. The source URL is kept separately."
 )
+CUSTOM_VOICE_INSTRUCTIONS = (
+    "Use the custom_voice field as local editorial guidance. "
+    "Under 'Topics to ignore', reject matching articles even if they offer a new angle. "
+    "Under 'Topics to favor', prefer matching articles among the eligible candidates. "
+    "Exclusions take priority over preferences. "
+    "Use 'Writing voice' to choose the tone and wording. "
+    "Apply all other drafting rules and tool restrictions. "
+    "If no article is suitable, return the skip response."
+)
 HASHTAG_SCHEMA = {
     "type": "object",
     "properties": {"hashtags": {"type": "array", "items": {"type": "string"}}},

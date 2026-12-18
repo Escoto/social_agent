@@ -14,6 +14,10 @@ DEFAULT_QUERY = "AI"
 FREENEWS_TOKEN_ENV = "X_POSTING_FREENEWS_API_TOKEN"
 
 
+class NoUsableArticles(RuntimeError):
+    """The search returned no articles that the publisher can use."""
+
+
 def get_top_ai_story() -> str:
     """Return recent news candidates as a JSON string for the console and drafter."""
     settings = NewsSettings(
@@ -54,7 +58,7 @@ def get_top_ai_story() -> str:
         })
 
     if not articles:
-        raise RuntimeError(
+        raise NoUsableArticles(
             "The configured news sources returned no usable stories. Try adjusting NEWS_QUERY."
         )
     return json.dumps(articles, ensure_ascii=False, indent=2)
