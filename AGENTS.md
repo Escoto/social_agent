@@ -2,6 +2,17 @@
 
 Use the README for setup and commands.
 
+## Project layout
+
+| Component | Responsibility |
+| --- | --- |
+| `main.py` | Runs the interactive publisher. It displays the draft and asks for approval before it calls `post()`. |
+| `post_creation/` | Prepares candidate articles, defines the drafting prompts and response schemas, and validates the draft. If the hashtags are invalid, it allows one retry and keeps the draft text and source. |
+| `news_proxy/` and `llm_proxy/` | Adapt news sources and model backends through separate interfaces. |
+| `social_agents/` | Runs a one-search LangGraph preview. LangGraph is an optional dependency. |
+| `post.py` and `social_proxy/` | Check the approved post and send it through the X adapter. |
+| `post_history.py` | Reads and writes local publish history. |
+
 ## Code changes
 
 - Keep provider transport, authentication, and response parsing inside the relevant adapter. The two proxy packages should be usable without importing the publisher or each other.

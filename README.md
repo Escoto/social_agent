@@ -1,87 +1,73 @@
-# Tech & AI News Publisher
+# Social Posting
 
-Find recent AI news from technology publishers, draft one factual X post with Codex, and review it before publishing. The post contains text and one or two hashtags. The original article URL appears separately in the terminal and stays in the local publish history.
+**Turn recent AI news into an X post you can review before you publish.**
 
-## Flow
+Social Posting finds a story, drafts a short post with Codex, and shows the original article so you can check the facts. Use a preview to try it without X credentials. When you are ready to publish, you approve the exact text in the terminal.
 
-![News search, draft, approval, social proxy, and history](diagrams/tweet_publish_flow.svg)
+[Quick start](#quick-start) · [Custom voice](#custom-voice) · [Publish to X](#publish-to-x) · [Contribute](#contribute)
 
-See the [news proxy architecture](news_proxy/README.md) for switching or combining news sources and the [LLM proxy architecture](llm_proxy/README.md) for changing the drafting backend.
+## Quick start
 
-## Project layout
+You need Python 3.10 or later, Poetry 2.x, a signed-in Codex CLI, and a Free News API token. The optional LangGraph preview needs Python 3.11 or later. See [Poetry installation](https://python-poetry.org/docs/#installation), [Codex CLI setup](https://learn.chatgpt.com/docs/codex/cli), and [Free News API](https://freenewsapi.ai/).
 
-| Component | Responsibility |
-|---|---|
-| [main.py](main.py) | Runs the pipeline: fetch candidates, draft, ask for approval, and publish. |
-| [post_creation/](post_creation/) | Prepares news candidates, holds the [prompts and response schemas](post_creation/prompts.py), validates drafts, and retries hashtags. |
-| [news_proxy/](news_proxy/) and [llm_proxy/](llm_proxy/) | Supply the news and model adapters independently of the publisher's editorial rules. |
-| [post.py](post.py) | Checks the approved X text for links and duplicates. Sends the text through the social proxy. |
-| [social_proxy/](social_proxy/) | Uses a common request and result for each network. The X adapter reads the X credentials, sends the text, and reads the X response. |
-| [post_history.py](post_history.py) | Reads and writes the local publish history. |
-| [social_agents/](social_agents/) | Uses LangGraph to preview one X post. |
+1. Clone the repository and install the project.
 
-## Setup
+   ```bash
+   git clone https://github.com/Escoto/social_posting.git
+   cd social_posting
+   poetry install
+   ```
 
-Use Python 3.10 or later and Poetry 2.x. From the project directory, run:
+2. Set your news token in the current terminal.
 
-```powershell
-poetry install
+   **PowerShell**
+
+   ```powershell
+   $env:X_POSTING_FREENEWS_API_TOKEN = "your-token"
+   ```
+
+   **Bash**
+
+   ```bash
+   export X_POSTING_FREENEWS_API_TOKEN="your-token"
+   ```
+
+3. Preview a post.
+
+   ```bash
+   poetry run python -m post_creation
+   ```
+
+The preview lists the candidate articles before it shows the draft and source.
+
+```text
+Preview:
+Example Lab released a smaller model for speech recognition on phones. #AI #SpeechRecognition
+
+Article source:
+https://example.org/news/speech-model
 ```
 
-Poetry keeps its virtual environment outside the project directory. This lets Windows and WSL use separate environments with the same checkout.
+On Windows, Social Posting can also find the CLI bundled with the Codex desktop app. If PowerShell cannot find `poetry`, try `python -m poetry` in its place. Poetry uses separate virtual environments for Windows and WSL.
 
-Sign in to Codex. The Codex adapter looks for the CLI on `PATH` first and can also find the CLI bundled with the Codex desktop app on Windows. The default backend is `codex`, with `gpt-6.2-sol` as its default model. Set `LLM_BACKEND` or `LLM_MODEL` in your environment or `.env` to change those settings.
+## Preview with LangGraph
 
-Set these Windows user environment variables, then open a fresh PowerShell window so Python can see them:
-
-| Variable | Required for |
-|---|---|
-| `X_POSTING_FREENEWS_API_TOKEN` | Previewing and publishing with Free News API |
-| `X_POSTING_CONSUMER_KEY` | Publishing |
-| `X_POSTING_CONSUMER_SECRET` | Publishing |
-| `X_POSTING_ACCESS_TOKEN` | Publishing |
-| `X_POSTING_ACCESS_TOKEN_SECRET` | Publishing |
-
-Use the environment or an optional local `.env` for noncredential settings:
-
-```dotenv
-# NEWS_SOURCES=freenews
-# NEWS_QUERY=AI chips
-# LLM_BACKEND=codex
-# LLM_MODEL=gpt-6.2-sol
-```
-
-The default query is `AI`, with English results from technology publishers over the past seven days. The older `FREENEWS_QUERY` setting still works. Free News API is the current default source. Once more sources are registered, list them in `NEWS_SOURCES` separated by commas to combine them.
-
-Publishing requires X credentials with write access and available X API credits. The repo ignores `.env`, `log.jsonl`, and the legacy `log.json`.
-
-## Dry run
-
-```powershell
-poetry run python -m post_creation
-```
-
-This fetches news and drafts a post. The terminal prints the candidate stories, the final draft, and the original source URL. The preview makes Free News API and Codex requests and makes no X request or history entry.
-
-If a usable draft has missing, invalid, or oversized hashtags, the script asks Codex once for tags that fit the existing text. The same check applies when publishing.
-
-To check the publishing flow, run `poetry run python main.py` and press **Enter** at the approval prompt to cancel. This makes a new draft.
-
-## Preview with the agent
-
-Use Python 3.11 or later for the agent. From the project directory, run:
+Install the optional agent to run a single search and see one validated draft. The agent reports when it finds no suitable article.
 
 ```bash
 poetry install --extras agent
 poetry run python -m social_agents
 ```
 
-The agent runs one news search. It uses the same news settings, Codex tool restrictions, and draft checks as the publisher. It shows the validated draft and the source URL, then exits. The agent can read recent history for duplicate checks. It sends no post to X and writes no history.
+Both previews use the same news settings, writing guidance, and draft checks. They contact Free News API and Codex. The interactive publisher is the only command that sends a post to X.
+
+<details>
+<summary>Agent workflow</summary>
 
 ```mermaid
-flowchart TD
+flowchart LR
     Start([Start]) --> Search[Search for news once]
-    Search -->|Usable articles| Draft[Select an article and check the draft]
+    Search -->|Usable articles| Draft[Select an article and validate the draft]
     Search -->|No usable articles| Skip[Report no suitable article]
     Draft -->|No suitable article| Skip
     Draft -->|Valid draft| Preview[Show draft and source URL]
@@ -92,51 +78,92 @@ flowchart TD
     Error --> Stop
 ```
 
+</details>
+
 ## Custom voice
 
-Use `post_creation/custom_voice.md` to guide the agent preview and the publisher. Create the file with these headings:
+Create `post_creation/custom_voice.md` to tell the drafting model which stories to skip, which ones to prefer, and how to write in your voice. Use the three headings in this sample file.
 
-- **Topics to ignore** lists stories or subjects to skip.
-- **Topics to favor** lists subjects to prefer when they meet the drafting rules.
-- **Writing voice** describes the tone and wording to use.
+```markdown
+## Topics to ignore
+- Funding announcements that give no product or research details.
 
-Exclusions take priority over preferences. Git ignores this optional file.
+## Topics to favor
+- Open-source model releases and results on small devices.
 
-## Publish one post
+## Writing voice
+- Use short sentences. Lead with the specific change.
+```
 
-```powershell
+The model gives exclusions priority over preferences. The file is optional and Git ignores it.
+
+### News and model settings
+
+Set these values in your environment or a local `.env` file.
+
+| Setting | Default | What it changes |
+| --- | --- | --- |
+| `NEWS_QUERY` | `AI` | The search terms. The default search covers English results from technology publishers over the past seven days. |
+| `NEWS_SOURCES` | `freenews` | The news sources to use. Free News API is the built-in source. |
+| `LLM_BACKEND` | `codex` | The drafting backend. Codex CLI is the built-in backend. |
+| `LLM_MODEL` | `gpt-6.2-sol` | The model that Codex uses. |
+
+The older `FREENEWS_QUERY` setting also works. Store credentials in environment variables.
+
+## Publish to X
+
+Set these four environment variables for an X app and account with write access and available API credits.
+
+- `X_POSTING_CONSUMER_KEY`
+- `X_POSTING_CONSUMER_SECRET`
+- `X_POSTING_ACCESS_TOKEN`
+- `X_POSTING_ACCESS_TOKEN_SECRET`
+
+Run this command in an interactive terminal to start the review.
+
+```bash
 poetry run python main.py
 ```
 
-Run this in an interactive terminal. Review the exact draft and its source when prompted, then type **`y`** or **`yes`** to send it to X. The terminal prints **Posted to X** after X accepts the post and the script records it locally. Each run generates a fresh draft, which may differ from a separate preview.
+This command makes a fresh draft. Review the text and source, then type **`y`** or **`yes`** to publish, or press **Enter** to cancel. X receives the text and one or two hashtags. The source URL stays in the terminal and local history.
 
-If X returns `402 Payment Required` with depleted credits, check the [X Developer Console](https://console.x.com/) before retrying.
-
-If the result is unknown, check your X account before you try again. If X accepted the post and the history write failed, the error shows the post ID. Check your X account and the local history before you run the command again.
-
-## Run the unit tests
-
-On Ubuntu, run `make test` from the project directory after you run `poetry install`.
+### Review your publish history
 
 ```bash
-make test
+poetry run python post_history.py
+poetry run python post_history.py --limit 50
 ```
 
-In PowerShell, run:
+The first command shows the latest 15 posts. Each successful publication adds the time, text, and source URL to `log.jsonl`. Draft selection and duplicate checks use the latest 15 records. Keep any old `log.json` as a backup after migration. Git ignores both history files and `.env`.
 
-```powershell
+### If publishing fails
+
+- **HTTP 402** — Check your API credits in the [X Developer Console](https://console.x.com/).
+- **Unknown result** — Check your X account before you try again.
+- **History write failed after X accepted the post** — Use the post ID in the error to check your X account. Check the local history before you run the command again.
+
+## How it works
+
+The preview commands and the publisher share candidate preparation and draft validation. Separate adapters handle news retrieval, model requests, and X publishing.
+
+<details>
+<summary>Publisher workflow</summary>
+
+![News search, draft, approval, X publishing, and local history](diagrams/tweet_publish_flow.svg)
+
+</details>
+
+To extend the project, see the [news adapter guide](news_proxy/README.md) and the [drafting backend guide](llm_proxy/README.md).
+
+## Contribute
+
+Run the full suite with simulated providers and temporary history files. The tests run without credentials or network access.
+
+```bash
+poetry install --extras agent
 poetry run pytest -p no:cacheprovider
 ```
 
-The tests do not need credentials or network access. They use simulated responses from Free News API, Codex, and X. They use temporary files for current and legacy history. The tests block network connections and process launches.
+On Ubuntu, you can also run `make test`. See [AGENTS.md](AGENTS.md) for the package layout and verification rules.
 
-Install the `agent` extra before you run the agent tests.
-
-## Review publish history
-
-```powershell
-poetry run python post_history.py             # Show the latest 15 posts
-poetry run python post_history.py --limit 50  # Show up to 50 posts
-```
-
-`log.jsonl` stores one JSON record per successful publish, with a UTC timestamp, the published text, and the original article URL. The archive keeps the full history. Draft selection and duplicate checks use only the latest 15 entries. The old `log.json` can be retained as a backup after migration.
+Use [GitHub Issues](https://github.com/Escoto/social_posting/issues) to report a problem or suggest an improvement.
