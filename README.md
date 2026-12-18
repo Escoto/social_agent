@@ -52,7 +52,7 @@ On Windows, Social Posting can also find the CLI bundled with the Codex desktop 
 
 ## Preview with LangGraph
 
-Install the optional agent to preview one validated draft. The agent starts with `NEWS_QUERY`, then decides whether to search again, select an article, or stop.
+Install the optional agent to preview up to two X drafts per run. The agent starts with `NEWS_QUERY`, then decides whether to search again, select articles, or stop.
 
 ```bash
 poetry install --extras agent
@@ -63,6 +63,8 @@ Both previews use the same news settings, writing guidance, and draft checks. Th
 
 The agent keeps articles from earlier searches and rejects repeat queries. It runs up to three searches by default. To change the limit, pass a positive number with `--max-searches`. At the end, the terminal shows the number of searches and why the agent stopped.
 
+Use `--max-posts` to change the post limit. The agent can return an empty plan. It rejects a plan with duplicate article IDs, unknown IDs, or articles from recent X history. The writer receives one article at a time. The preview shows each article's source and validation result. The terminal still shows valid drafts if another draft fails.
+
 <details>
 <summary>Agent workflow</summary>
 
@@ -71,13 +73,14 @@ flowchart LR
     Start([Start]) --> Search[Search for news and keep the results]
     Search --> Decide{Model decision}
     Decide -->|New query within the limit| Search
-    Decide -->|Valid article ID| Draft[Draft and validate the selected article]
+    Decide -->|Article plan| Plan[Check article IDs, history, and post limit]
     Decide -->|Stop or search limit reached| Report[Show search count and reason]
-    Draft -->|Valid draft| Preview[Show draft and source URL]
-    Draft -->|No suitable draft| Report
+    Plan -->|Valid plan| Draft[Write and validate one draft per article]
+    Plan -->|Empty plan| Report
+    Plan -->|Invalid plan| Error[Report the error]
+    Draft --> Preview[Show each source and validation result]
     Search -->|Search error| Error[Report the error]
     Decide -->|Invalid decision or provider error| Error
-    Draft -->|Draft error| Error
     Preview --> Report
     Error --> Report
     Report --> Stop([Exit])

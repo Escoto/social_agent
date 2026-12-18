@@ -8,6 +8,7 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 from llm_proxy import LLMBackend, LLMProxy
+from news_proxy import Article
 from post_history import article_key, contains_link, load_recent_posts, recent_article_keys, was_posted
 
 from ._config import ENV_FILE
@@ -17,6 +18,8 @@ from .prompts import (
     DRAFT_SCHEMA,
     HASHTAG_INSTRUCTIONS,
     HASHTAG_SCHEMA,
+    SELECTED_DRAFT_INSTRUCTIONS,
+    SELECTED_DRAFT_SCHEMA,
 )
 
 
@@ -25,7 +28,7 @@ CUSTOM_VOICE_FILE = Path(__file__).with_name("custom_voice.md")
 
 
 class NoSuitableStory(RuntimeError):
-    """The model did not select an article."""
+    """The model could not prepare a suitable draft."""
 
 
 def create_drafter() -> LLMProxy:
@@ -69,6 +72,15 @@ def read_custom_voice() -> str:
         raise RuntimeError("Could not read post_creation/custom_voice.md.") from exc
 
 
+def _generate_draft(
+    drafter: LLMBackend, *, instructions: str, schema: dict, context: dict, custom_voice: str
+) -> dict:
+    if custom_voice:
+        instructions += "\n\n" + CUSTOM_VOICE_INSTRUCTIONS
+        context["custom_voice"] = custom_voice
+    return drafter.generate_json(instructions=instructions, schema=schema, context=context)
+
+
 def get_tweet(stories: str, *, drafter: LLMBackend | None = None) -> tuple[str, str]:
     """Return the post text and the selected article URL separately."""
     if drafter is None:
@@ -85,12 +97,13 @@ def get_tweet(stories: str, *, drafter: LLMBackend | None = None) -> tuple[str, 
         ],
         "recent_posts": [{"date": entry["date"], "post": entry["post"]} for entry in recent_posts],
     }
-    instructions = DRAFT_INSTRUCTIONS
-    custom_voice = read_custom_voice()
-    if custom_voice:
-        instructions += "\n\n" + CUSTOM_VOICE_INSTRUCTIONS
-        context["custom_voice"] = custom_voice
-    draft = drafter.generate_json(instructions=instructions, schema=DRAFT_SCHEMA, context=context)
+    draft = _generate_draft(
+        drafter,
+        instructions=DRAFT_INSTRUCTIONS,
+        schema=DRAFT_SCHEMA,
+        context=context,
+        custom_voice=read_custom_voice(),
+    )
     try:
         body = draft["body"]
         source_number = draft["source_number"]
@@ -109,6 +122,50 @@ def get_tweet(stories: str, *, drafter: LLMBackend | None = None) -> tuple[str, 
         raise RuntimeError("The drafting backend returned an invalid draft.")
     if not 1 <= source_number <= len(articles):
         raise RuntimeError("The drafting backend chose a source outside the article list.")
+    body = _validate_body(body, recent_posts)
+    article = articles[source_number - 1]
+    if article["previously_posted"] and (
+        not isinstance(revisit_reason, str) or not revisit_reason.strip()
+    ):
+        raise RuntimeError("The draft repeats a recent article without giving a new angle.")
+
+    return _add_hashtags(body, draft.get("hashtags"), drafter), article["url"]
+
+
+def draft_selected_article(
+    article: Article,
+    *,
+    drafter: LLMBackend,
+    recent_posts: list[dict[str, str]],
+    custom_voice: str,
+) -> str:
+    """Draft one article. Keep its source URL and recent posts in the application."""
+    context = {
+        "article": {
+            "title": article.title,
+            "summary": article.summary,
+            "publisher": article.publisher,
+            "published_at": article.published_at,
+        },
+    }
+    draft = _generate_draft(
+        drafter,
+        instructions=SELECTED_DRAFT_INSTRUCTIONS,
+        schema=SELECTED_DRAFT_SCHEMA,
+        context=context,
+        custom_voice=custom_voice,
+    )
+    if not isinstance(draft, dict) or set(draft) != {"body", "hashtags"}:
+        raise RuntimeError("The drafting backend returned an invalid draft.")
+    body, hashtags = draft["body"], draft["hashtags"]
+    if body is None and hashtags == []:
+        raise NoSuitableStory("No suitable draft for this article.")
+    if not isinstance(body, str):
+        raise RuntimeError("The drafting backend returned an invalid draft.")
+    return _add_hashtags(_validate_body(body, recent_posts), hashtags, drafter)
+
+
+def _validate_body(body: str, recent_posts: list[dict[str, str]]) -> str:
     body = body.strip()
     if (
         not body
@@ -118,20 +175,17 @@ def get_tweet(stories: str, *, drafter: LLMBackend | None = None) -> tuple[str, 
         or re.search(r"(?<!\S)#[A-Za-z]", body)
     ):
         raise RuntimeError("The drafting backend returned an invalid post body.")
-    article = articles[source_number - 1]
     if was_posted(body, recent_posts):
         raise RuntimeError("The draft repeats a recent post.")
-    if article["previously_posted"] and (
-        not isinstance(revisit_reason, str) or not revisit_reason.strip()
-    ):
-        raise RuntimeError("The draft repeats a recent article without giving a new angle.")
+    return body
 
+
+def _add_hashtags(body: str, hashtags: object, drafter: LLMBackend) -> str:
     # Reserve one space before the first tag. Valid tags contain only ASCII.
     body_length = sum(1 if char.isascii() else 2 for char in body)
     hashtag_budget = POST_BODY_LIMIT - body_length - 1
     if hashtag_budget < 2:
         raise RuntimeError("The draft is too long to fit even one hashtag.")
-    hashtags = draft.get("hashtags")
     if not _valid_hashtags(hashtags, hashtag_budget):
         print("Requesting hashtags for the existing draft...")
         try:
@@ -146,4 +200,4 @@ def get_tweet(stories: str, *, drafter: LLMBackend | None = None) -> tuple[str, 
         if not _valid_hashtags(hashtags, hashtag_budget):
             raise RuntimeError("The hashtag retry did not return valid tags that fit the draft.")
 
-    return " ".join([body, *hashtags]), article["url"]
+    return " ".join([body, *hashtags])

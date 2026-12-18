@@ -5,25 +5,37 @@ from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 
 from news_proxy import Article
-from post_creation import get_tweet
 from post_creation.candidates import (
     default_news_query,
     news_settings,
     search_candidates,
-    serialize_candidates,
 )
-from post_creation.drafting import NoSuitableStory, create_drafter, read_custom_voice
-from post_history import article_key, load_recent_posts, recent_article_keys
+from post_creation.drafting import (
+    NoSuitableStory,
+    create_drafter,
+    draft_selected_article,
+    read_custom_voice,
+)
+from post_history import ArticleKey, article_key, load_recent_posts, recent_article_keys, was_posted
 
-from . import DEFAULT_SEARCH_LIMIT
+from . import DEFAULT_POST_LIMIT, DEFAULT_SEARCH_LIMIT
 from .decisions import Search, Select, choose_action, query_key
+
+
+@dataclass(frozen=True)
+class DraftPreview:
+    article_id: str
+    source_url: str
+    status: Literal["valid", "skipped", "failed"]
+    text: str | None = None
+    reason: str = ""
 
 
 @dataclass(frozen=True)
 class PreviewResult:
     searches: int
     reason: str
-    draft: tuple[str, str] | None = None
+    drafts: tuple[DraftPreview, ...] = ()
     failed: bool = False
 
 
@@ -31,7 +43,7 @@ class PreviewState(TypedDict, total=False):
     query: str
     queries: list[str]
     articles: dict[str, Article]
-    selected_id: str
+    selected_ids: tuple[str, ...]
     result: PreviewResult
 
 
@@ -50,21 +62,44 @@ def _after_search(state: PreviewState) -> Literal["decide", "__end__"]:
     return END if "result" in state else "decide"
 
 
-def _after_decision(state: PreviewState) -> Literal["search", "write_draft", "__end__"]:
+def _after_decision(state: PreviewState) -> Literal["search", "write_drafts", "__end__"]:
     if "result" in state:
         return END
-    return "write_draft" if "selected_id" in state else "search"
+    return "write_drafts" if "selected_ids" in state else "search"
 
 
-def preview_x_post(*, max_searches: int = DEFAULT_SEARCH_LIMIT) -> PreviewResult:
+def _plan_error(
+    article_ids: tuple[str, ...],
+    articles: dict[str, Article],
+    recent_sources: set[ArticleKey],
+    max_posts: int,
+) -> str | None:
+    if len(article_ids) > max_posts:
+        return f"The plan exceeds the post limit of {max_posts}."
+    if len(set(article_ids)) != len(article_ids):
+        return "The plan contains a duplicate article ID."
+    for identifier in article_ids:
+        if identifier not in articles:
+            return "The plan contains an unknown article ID."
+        if article_key(articles[identifier].url) in recent_sources:
+            return "The plan contains an article from recent X history."
+    return None
+
+
+def preview_x_posts(
+    *, max_searches: int = DEFAULT_SEARCH_LIMIT, max_posts: int = DEFAULT_POST_LIMIT
+) -> PreviewResult:
     if max_searches < 1:
         raise ValueError("The search limit must be at least one.")
+    if max_posts < 1:
+        raise ValueError("The post limit must be at least one.")
 
     try:
         settings = news_settings()
         model = create_drafter()
         custom_voice = read_custom_voice()
-        recent_sources = recent_article_keys(load_recent_posts())
+        recent_posts = load_recent_posts()
+        recent_sources = recent_article_keys(recent_posts)
     except RuntimeError as exc:
         return PreviewResult(0, str(exc), failed=True)
 
@@ -95,6 +130,7 @@ def preview_x_post(*, max_searches: int = DEFAULT_SEARCH_LIMIT) -> PreviewResult
             ],
             "queries": state["queries"],
             "searches_remaining": remaining,
+            "max_posts": max_posts,
         }
         if custom_voice:
             context["custom_voice"] = custom_voice
@@ -112,32 +148,52 @@ def preview_x_post(*, max_searches: int = DEFAULT_SEARCH_LIMIT) -> PreviewResult
             return {"query": decision.query}
 
         if isinstance(decision, Select):
-            if decision.article_id not in articles:
-                reason = "The model selected an unknown article ID."
+            reason = _plan_error(decision.article_ids, articles, recent_sources, max_posts)
+            if reason:
                 return {"result": PreviewResult(searches, reason, failed=True)}
-            return {"selected_id": decision.article_id}
+            if decision.article_ids:
+                return {"selected_ids": decision.article_ids}
 
         return {"result": PreviewResult(searches, "No suitable article to preview.")}
 
-    def write_draft(state: PreviewState) -> PreviewState:
+    def write_drafts(state: PreviewState) -> PreviewState:
         searches = len(state["queries"])
-        article = state["articles"][state["selected_id"]]
-        try:
-            draft = get_tweet(serialize_candidates([article]), drafter=model)
-        except NoSuitableStory:
-            return {"result": PreviewResult(searches, "No suitable article to preview.")}
-        except RuntimeError as exc:
-            return {"result": PreviewResult(searches, str(exc), failed=True)}
-        return {"result": PreviewResult(searches, "One draft is ready for preview.", draft=draft)}
+        drafts: list[DraftPreview] = []
+        valid_posts: list[dict[str, str]] = []
+        for article_id in state["selected_ids"]:
+            article = state["articles"][article_id]
+            try:
+                text = draft_selected_article(
+                    article, drafter=model, recent_posts=recent_posts, custom_voice=custom_voice
+                )
+                if was_posted(text, valid_posts):
+                    raise RuntimeError("The draft repeats another draft in this run.")
+            except NoSuitableStory as exc:
+                drafts.append(DraftPreview(article_id, article.url, "skipped", reason=str(exc)))
+            except RuntimeError as exc:
+                drafts.append(DraftPreview(article_id, article.url, "failed", reason=str(exc)))
+            else:
+                valid_posts.append({"post": text})
+                drafts.append(DraftPreview(article_id, article.url, "valid", text=text))
+
+        ready = len(valid_posts)
+        if ready == 0:
+            reason = "No drafts are ready for preview."
+        elif ready == 1:
+            reason = "One draft is ready for preview."
+        else:
+            reason = f"{ready} drafts are ready for preview."
+        failed = any(draft.status == "failed" for draft in drafts)
+        return {"result": PreviewResult(searches, reason, drafts=tuple(drafts), failed=failed)}
 
     graph = StateGraph(PreviewState)
     graph.add_node("search", search)
     graph.add_node("decide", decide)
-    graph.add_node("write_draft", write_draft)
+    graph.add_node("write_drafts", write_drafts)
     graph.add_edge(START, "search")
     graph.add_conditional_edges("search", _after_search)
     graph.add_conditional_edges("decide", _after_decision)
-    graph.add_edge("write_draft", END)
+    graph.add_edge("write_drafts", END)
 
     initial = {"query": default_news_query(settings), "queries": [], "articles": {}}
     with tracing_context(enabled=False):
