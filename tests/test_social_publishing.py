@@ -1,0 +1,158 @@
+import io
+import json
+import os
+import unittest
+from contextlib import ExitStack, redirect_stdout
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
+
+from requests import Response
+from requests.exceptions import ReadTimeout
+
+import main
+import post_history
+from post import PublishHistoryError, post
+from social_proxy import PublishRequest, PublishResult, PublishStatus, SocialError, SocialProxy
+
+
+_TEXT = "Example model uses less memory. #AI"
+_SOURCE = "https://example.test/article"
+_POST_ID = "1234567890"
+_ENVIRONMENT = {
+    "X_POSTING_CONSUMER_KEY": "test-key",
+    "X_POSTING_CONSUMER_SECRET": "test-secret",
+    "X_POSTING_ACCESS_TOKEN": "test-token",
+    "X_POSTING_ACCESS_TOKEN_SECRET": "test-token-secret",
+}
+
+
+def _x_response(status: int, payload: object) -> Response:
+    response = Response()
+    response.status_code = status
+    response._content = json.dumps(payload).encode("utf-8")
+    response._content_consumed = True
+    return response
+
+
+class SocialPublishingTests(unittest.TestCase):
+    def setUp(self) -> None:
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        directory = Path(stack.enter_context(TemporaryDirectory()))
+        self.history = directory / "log.jsonl"
+        self.legacy_history = directory / "log.json"
+        stack.enter_context(patch.multiple(
+            post_history, LOG_PATH=self.history, LEGACY_LOG_PATH=self.legacy_history
+        ))
+        stack.enter_context(patch.dict(os.environ, _ENVIRONMENT))
+        self.output = stack.enter_context(redirect_stdout(io.StringIO()))
+        self.http_request = stack.enter_context(patch("requests.sessions.Session.request"))
+        self.http_request.side_effect = AssertionError("Unexpected HTTP request")
+
+    def test_proxy_returns_post_id(self) -> None:
+        self.http_request.side_effect = None
+        self.http_request.return_value = _x_response(201, {"data": {"id": _POST_ID}})
+        result = SocialProxy(environment=_ENVIRONMENT).publish(PublishRequest(_TEXT))
+        self.assertEqual(result, PublishResult(PublishStatus.PUBLISHED, post_id=_POST_ID))
+        self.assertFalse(self.history.exists())
+
+    def test_proxy_selects_a_registered_platform(self) -> None:
+        platform = Mock()
+        factory = Mock(return_value=platform)
+        proxy = SocialProxy("EXAMPLE", environment={}, factories={"example": factory})
+        request = PublishRequest(_TEXT)
+        self.assertIs(proxy.publish(request), platform.publish.return_value)
+        factory.assert_called_once_with({})
+        platform.publish.assert_called_once_with(request)
+        self.http_request.assert_not_called()
+
+    def test_publisher_sends_only_text_and_records_success_once(self) -> None:
+        self.http_request.side_effect = None
+        self.http_request.return_value = _x_response(201, {"data": {"id": _POST_ID}})
+        post(_TEXT, source_url=_SOURCE)
+        post(_TEXT, source_url=_SOURCE)
+
+        self.http_request.assert_called_once()
+        method, url = self.http_request.call_args.args
+        self.assertEqual(method, "POST")
+        self.assertTrue(url.endswith("/2/tweets"))
+        self.assertEqual(self.http_request.call_args.kwargs["json"], {"text": _TEXT})
+        self.assertIsNotNone(self.http_request.call_args.kwargs["auth"])
+        entry, = post_history.load_recent_posts()
+        self.assertEqual(entry["post"], _TEXT)
+        self.assertEqual(entry["source_url"], _SOURCE)
+        self.assertIn("Posted to X", self.output.getvalue())
+        self.assertIn("already in the recent history", self.output.getvalue())
+
+    def test_rejection_does_not_write_history(self) -> None:
+        self.http_request.side_effect = None
+        self.http_request.return_value = _x_response(
+            402, {"detail": "Example rejected request with private provider details"}
+        )
+        with self.assertRaisesRegex(RuntimeError, r"HTTP 402.*credit balance") as caught:
+            post(_TEXT)
+        self.assertNotIn("private provider details", str(caught.exception))
+        self.http_request.assert_called_once()
+        self.assertFalse(self.history.exists())
+
+    def test_unknown_results_do_not_retry_or_write_history(self) -> None:
+        outcomes = (
+            ReadTimeout,
+            _x_response(408, {}),
+            _x_response(503, {}),
+            _x_response(201, {}),
+            _x_response(201, []),
+        )
+        for outcome in outcomes:
+            with self.subTest(outcome=outcome):
+                self.http_request.reset_mock()
+                self.http_request.side_effect = [outcome]
+                with self.assertRaisesRegex(RuntimeError, "Check the X account"):
+                    post(_TEXT)
+                self.http_request.assert_called_once()
+                self.assertFalse(self.history.exists())
+        self.assertNotIn("Posted to X", self.output.getvalue())
+
+    def test_legacy_duplicate_stops_before_request(self) -> None:
+        self.legacy_history.write_text(
+            json.dumps({"posts": [{"date": "2020-01-01", "post": _TEXT}]}), encoding="utf-8"
+        )
+        post(_TEXT.replace("#AI", "#Models"))
+        self.http_request.assert_not_called()
+        self.assertFalse(self.history.exists())
+        self.assertIn("already in the recent history", self.output.getvalue())
+
+    def test_history_error_reports_confirmed_post_id(self) -> None:
+        self.http_request.side_effect = None
+        self.http_request.return_value = _x_response(201, {"data": {"id": _POST_ID}})
+        with patch("post.record_published_post", side_effect=OSError) as record:
+            with self.assertRaisesRegex(PublishHistoryError, _POST_ID):
+                post(_TEXT, source_url=_SOURCE)
+        self.http_request.assert_called_once()
+        record.assert_called_once_with(_TEXT, source_url=_SOURCE)
+        self.assertNotIn("Posted to X", self.output.getvalue())
+
+    def test_missing_credentials_stop_before_request(self) -> None:
+        with self.assertRaisesRegex(SocialError, "X_POSTING_CONSUMER_KEY"):
+            SocialProxy(environment={})
+        self.http_request.assert_not_called()
+
+    def test_post_with_link_stops_before_request(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "Remove the link"):
+            post(f"{_TEXT} {_SOURCE}")
+        self.http_request.assert_not_called()
+        self.assertFalse(self.history.exists())
+
+    def test_cancel_stops_before_request(self) -> None:
+        with (
+            patch("main.sys.stdin", Mock(isatty=Mock(return_value=True))),
+            patch("main.sys.stdout.isatty", return_value=True),
+            patch("main.get_top_ai_story", return_value="example articles"),
+            patch("main.get_tweet", return_value=(_TEXT, _SOURCE)),
+            patch("main._approve_draft", return_value=False),
+        ):
+            main.main()
+        self.http_request.assert_not_called()
+        self.assertFalse(self.history.exists())
+        self.assertIn("Canceled", self.output.getvalue())

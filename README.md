@@ -4,7 +4,7 @@ Find recent AI news from technology publishers, draft one factual X post with Co
 
 ## Flow
 
-![Flow from news search and Codex drafting through preview, approval, X publishing, and JSON Lines history](diagrams/tweet_publish_flow.svg)
+![News search, draft, approval, social proxy, and history](diagrams/tweet_publish_flow.svg)
 
 See the [news proxy architecture](news_proxy/README.md) for switching or combining news sources and the [LLM proxy architecture](llm_proxy/README.md) for changing the drafting backend.
 
@@ -15,7 +15,9 @@ See the [news proxy architecture](news_proxy/README.md) for switching or combini
 | [main.py](main.py) | Runs the pipeline: fetch candidates, draft, ask for approval, and publish. |
 | [post_creation/](post_creation/) | Prepares news candidates, holds the [prompts and response schemas](post_creation/prompts.py), validates drafts, and retries hashtags. |
 | [news_proxy/](news_proxy/) and [llm_proxy/](llm_proxy/) | Supply the news and model adapters independently of the publisher's editorial rules. |
-| [post.py](post.py) and [post_history.py](post_history.py) | Send approved text to X and maintain the local publish history. |
+| [post.py](post.py) | Checks the approved X text for links and duplicates. Sends the text through the social proxy. |
+| [social_proxy/](social_proxy/) | Uses a common request and result for each network. The X adapter reads the X credentials, sends the text, and reads the X response. |
+| [post_history.py](post_history.py) | Reads and writes the local publish history. |
 
 ## Setup
 
@@ -71,6 +73,16 @@ python .\main.py
 Run this in an interactive terminal. Review the exact draft and its source when prompted, then type **`y`** or **`yes`** to send it to X. The terminal prints **Posted to X** after X accepts the post and the script records it locally. Each run generates a fresh draft, which may differ from a separate preview.
 
 If X returns `402 Payment Required` with depleted credits, check the [X Developer Console](https://console.x.com/) before retrying.
+
+If the result is unknown, check your X account before you try again. If X accepted the post and the history write failed, the error shows the post ID. Check your X account and the local history before you run the command again.
+
+## Test X publishing
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+The tests use simulated X responses and temporary history files. The tests make no API calls.
 
 ## Review publish history
 
