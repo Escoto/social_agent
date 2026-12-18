@@ -1,0 +1,40 @@
+[build-system]
+requires = ["poetry-core>=2.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[project]
+name = "social-posting"
+version = "0.1.0"
+description = "Draft and publish posts about AI news."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "python-dotenv",
+    "requests",
+    "tweepy",
+]
+
+[project.optional-dependencies]
+agent = [
+    "langgraph>=1,<2; python_version >= '3.11'",
+    "langsmith>=0.1.95; python_version >= '3.11'",
+]
+
+[tool.poetry]
+packages = [
+    { include = "console_exit.py" },
+    { include = "main.py" },
+    { include = "post.py" },
+    { include = "post_history.py" },
+    { include = "llm_proxy" },
+    { include = "news_proxy" },
+    { include = "post_creation" },
+    { include = "social_proxy" },
+    { include = "social_agents" },
+]
+
+[tool.poetry.group.dev.dependencies]
+pytest = ">=7.0"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -17,12 +17,14 @@ class PublisherTestCase(unittest.TestCase):
         directory = Path(self.stack.enter_context(TemporaryDirectory()))
         self.history = directory / "log.jsonl"
         self.legacy_history = directory / "log.json"
+        self.custom_voice = directory / "custom_voice.md"
         self.stack.enter_context(patch.multiple(
             post_history, LOG_PATH=self.history, LEGACY_LOG_PATH=self.legacy_history
         ))
         self.stack.enter_context(patch.dict(os.environ, {}, clear=True))
         self.stack.enter_context(patch.object(candidates, "ENV_FILE", directory / ".env"))
         self.stack.enter_context(patch.object(drafting, "ENV_FILE", directory / ".env"))
+        self.stack.enter_context(patch.object(drafting, "CUSTOM_VOICE_FILE", self.custom_voice))
         self.output = self.stack.enter_context(redirect_stdout(io.StringIO()))
 
         for target in (

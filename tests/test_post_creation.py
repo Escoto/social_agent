@@ -10,6 +10,7 @@ from llm_proxy import GenerationError
 from news_proxy import NewsError
 from post_creation import get_tweet
 from post_creation.__main__ import main as preview
+from post_creation.prompts import CUSTOM_VOICE_INSTRUCTIONS, DRAFT_INSTRUCTIONS
 from tests.support import PublisherTestCase
 
 
@@ -70,6 +71,8 @@ class PostCreationTests(PublisherTestCase):
             [(1, articles[1]["title"]), (2, _BODY)],
         )
         self.assertTrue(all("url" not in item for item in context["articles"]))
+        self.assertNotIn("custom_voice", context)
+        self.assertEqual(self.codex_call.call_args.args[0][-1], DRAFT_INSTRUCTIONS)
         self.assertNotIn("X_POSTING_FREENEWS_API_TOKEN", self.codex_call.call_args.kwargs["env"])
         self.assertIn(f"Preview:\n{_BODY} #AI\n\nArticle source:\n{_SOURCE}", self.output.getvalue())
         self.assertFalse(self.history.exists())
@@ -112,6 +115,26 @@ class PostCreationTests(PublisherTestCase):
         with self.assertRaisesRegex(RuntimeError, "hashtag retry did not return valid tags"):
             get_tweet(_STORIES)
         self.assertEqual(self.codex_call.call_count, 2)
+
+    def test_custom_voice_applies_only_to_the_first_drafting_request(self) -> None:
+        voice = (
+            "## Topics to ignore\n- Repeat reports of the example chip release.\n\n"
+            "## Topics to favor\n- Model efficiency.\n\n"
+            "## Writing voice\n- Use short sentences.\n"
+        )
+        self.custom_voice.write_text(voice, encoding="utf-8")
+        self.codex_call.side_effect = [
+            _draft(hashtags=[]),
+            _codex_output(json.dumps({"hashtags": ["#AI"]})),
+        ]
+
+        self.assertEqual(get_tweet(_STORIES), (f"{_BODY} #AI", _SOURCE))
+
+        first, retry = self.codex_call.call_args_list
+        self.assertEqual(json.loads(first.kwargs["input"])["custom_voice"], voice.strip())
+        self.assertIn(CUSTOM_VOICE_INSTRUCTIONS, first.args[0][-1])
+        self.assertNotIn("custom_voice", json.loads(retry.kwargs["input"]))
+        self.assertNotIn(CUSTOM_VOICE_INSTRUCTIONS, retry.args[0][-1])
 
     def test_drafting_rejects_text_from_recent_history(self) -> None:
         old_post = {"date": "2020-01-01", "post": f"{_BODY} #Models"}

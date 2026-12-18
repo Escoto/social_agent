@@ -1,9 +1,10 @@
 # ---------------------------------------------------------------
 # Project-specific
 # ---------------------------------------------------------------
-# Local publish history
+# Local publishing files
 /log.json
 /log.jsonl
+/post_creation/custom_voice.md
 
 # ---------------------------------------------------------------
 # Secrets and credentials

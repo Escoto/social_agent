@@ -32,10 +32,10 @@
   <!-- Entry points merge into the shared drafting flow. -->
   <rect x="52" y="119" width="544" height="65" rx="12" class="node preview"/>
   <text x="74" y="146" class="heading">Preview</text>
-  <text x="74" y="167" class="mono">python -m post_creation</text>
+  <text x="74" y="167" class="mono">poetry run python -m post_creation</text>
   <rect x="684" y="119" width="544" height="65" rx="12" class="node publish"/>
   <text x="706" y="146" class="heading">Review and publish</text>
-  <text x="706" y="167" class="mono">python main.py</text>
+  <text x="706" y="167" class="mono">poetry run python main.py</text>
   <path class="join" d="M324 184 V203 H956 V184"/>
   <path class="edge" d="M640 203 V222"/>
 
@@ -55,7 +55,7 @@
   <rect x="354" y="366" width="572" height="120" rx="12" class="node shared"/>
   <text x="376" y="395" class="heading">Draft through the LLM proxy</text>
   <text x="376" y="417" class="mono">post_creation.drafting → llm_proxy → configured backend</text>
-  <text x="376" y="440" class="body">Send candidate stories and recent posts. The default backend is Codex CLI.</text>
+  <text x="376" y="440" class="body">Send candidate stories, recent posts, and local writing guidance.</text>
   <text x="376" y="459" class="body">Prefer fresh stories. Revisit important stories only when there is a new angle.</text>
   <text x="376" y="478" class="body">Return the draft, 1 or 2 hashtags, source number, and any revisit reason.</text>
 

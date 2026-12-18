@@ -3,6 +3,7 @@
 import json
 import os
 import re
+from pathlib import Path
 
 from dotenv import dotenv_values
 
@@ -10,10 +11,21 @@ from llm_proxy import LLMProxy
 from post_history import article_key, contains_link, load_recent_posts, was_posted
 
 from ._config import ENV_FILE
-from .prompts import DRAFT_INSTRUCTIONS, DRAFT_SCHEMA, HASHTAG_INSTRUCTIONS, HASHTAG_SCHEMA
+from .prompts import (
+    CUSTOM_VOICE_INSTRUCTIONS,
+    DRAFT_INSTRUCTIONS,
+    DRAFT_SCHEMA,
+    HASHTAG_INSTRUCTIONS,
+    HASHTAG_SCHEMA,
+)
 
 
 POST_BODY_LIMIT = 280
+CUSTOM_VOICE_FILE = Path(__file__).with_name("custom_voice.md")
+
+
+class NoSuitableStory(RuntimeError):
+    """The model did not select an article."""
 
 
 def _create_drafter() -> LLMProxy:
@@ -48,6 +60,15 @@ def _valid_hashtags(hashtags: object, max_characters: int) -> bool:
     )
 
 
+def _read_custom_voice() -> str:
+    try:
+        return CUSTOM_VOICE_FILE.read_text(encoding="utf-8-sig").strip()
+    except FileNotFoundError:
+        return ""
+    except (OSError, ValueError) as exc:
+        raise RuntimeError("Could not read post_creation/custom_voice.md.") from exc
+
+
 def get_tweet(stories: str) -> tuple[str, str]:
     """Return the post text and the selected article URL separately."""
     drafter = _create_drafter()
@@ -59,17 +80,19 @@ def get_tweet(stories: str) -> tuple[str, str]:
     articles = json.loads(stories)
     for article in articles:
         article["previously_posted"] = article_key(article["url"]) in recent_sources
-    draft = drafter.generate_json(
-        instructions=DRAFT_INSTRUCTIONS,
-        schema=DRAFT_SCHEMA,
-        context={
-            "articles": [
-                {key: value for key, value in article.items() if key != "url"}
-                for article in articles
-            ],
-            "recent_posts": [{"date": entry["date"], "post": entry["post"]} for entry in recent_posts],
-        },
-    )
+    context: dict[str, object] = {
+        "articles": [
+            {key: value for key, value in article.items() if key != "url"}
+            for article in articles
+        ],
+        "recent_posts": [{"date": entry["date"], "post": entry["post"]} for entry in recent_posts],
+    }
+    instructions = DRAFT_INSTRUCTIONS
+    custom_voice = _read_custom_voice()
+    if custom_voice:
+        instructions += "\n\n" + CUSTOM_VOICE_INSTRUCTIONS
+        context["custom_voice"] = custom_voice
+    draft = drafter.generate_json(instructions=instructions, schema=DRAFT_SCHEMA, context=context)
     try:
         body = draft["body"]
         source_number = draft["source_number"]
@@ -82,8 +105,8 @@ def get_tweet(stories: str) -> tuple[str, str]:
         if isinstance(skip_reason, str):
             reason = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", skip_reason).split())[:240]
             if reason:
-                raise RuntimeError(f"The drafting backend skipped this batch. {reason}")
-        raise RuntimeError("No suitable story to post.")
+                raise NoSuitableStory(f"The drafting backend skipped this batch. {reason}")
+        raise NoSuitableStory("No suitable story to post.")
     if not isinstance(body, str) or type(source_number) is not int:
         raise RuntimeError("The drafting backend returned an invalid draft.")
     if not 1 <= source_number <= len(articles):
