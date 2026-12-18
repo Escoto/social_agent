@@ -7,8 +7,8 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-from llm_proxy import LLMProxy
-from post_history import article_key, contains_link, load_recent_posts, was_posted
+from llm_proxy import LLMBackend, LLMProxy
+from post_history import article_key, contains_link, load_recent_posts, recent_article_keys, was_posted
 
 from ._config import ENV_FILE
 from .prompts import (
@@ -28,7 +28,7 @@ class NoSuitableStory(RuntimeError):
     """The model did not select an article."""
 
 
-def _create_drafter() -> LLMProxy:
+def create_drafter() -> LLMProxy:
     settings = dotenv_values(ENV_FILE)
     secret_names = {
         "FREENEWS_API_KEY", "FREENEWS_API_TOKEN",
@@ -60,7 +60,7 @@ def _valid_hashtags(hashtags: object, max_characters: int) -> bool:
     )
 
 
-def _read_custom_voice() -> str:
+def read_custom_voice() -> str:
     try:
         return CUSTOM_VOICE_FILE.read_text(encoding="utf-8-sig").strip()
     except FileNotFoundError:
@@ -69,14 +69,12 @@ def _read_custom_voice() -> str:
         raise RuntimeError("Could not read post_creation/custom_voice.md.") from exc
 
 
-def get_tweet(stories: str) -> tuple[str, str]:
+def get_tweet(stories: str, *, drafter: LLMBackend | None = None) -> tuple[str, str]:
     """Return the post text and the selected article URL separately."""
-    drafter = _create_drafter()
+    if drafter is None:
+        drafter = create_drafter()
     recent_posts = load_recent_posts()
-    recent_sources = {
-        article_key(entry.get("source_url") or entry["post"]) for entry in recent_posts
-    }
-    recent_sources.discard(None)
+    recent_sources = recent_article_keys(recent_posts)
     articles = json.loads(stories)
     for article in articles:
         article["previously_posted"] = article_key(article["url"]) in recent_sources
@@ -88,7 +86,7 @@ def get_tweet(stories: str) -> tuple[str, str]:
         "recent_posts": [{"date": entry["date"], "post": entry["post"]} for entry in recent_posts],
     }
     instructions = DRAFT_INSTRUCTIONS
-    custom_voice = _read_custom_voice()
+    custom_voice = read_custom_voice()
     if custom_voice:
         instructions += "\n\n" + CUSTOM_VOICE_INSTRUCTIONS
         context["custom_voice"] = custom_voice

@@ -52,7 +52,7 @@ On Windows, Social Posting can also find the CLI bundled with the Codex desktop 
 
 ## Preview with LangGraph
 
-Install the optional agent to run a single search and see one validated draft. The agent reports when it finds no suitable article.
+Install the optional agent to preview one validated draft. The agent starts with `NEWS_QUERY`, then decides whether to search again, select an article, or stop.
 
 ```bash
 poetry install --extras agent
@@ -61,21 +61,26 @@ poetry run python -m social_agents
 
 Both previews use the same news settings, writing guidance, and draft checks. They contact Free News API and Codex. The interactive publisher is the only command that sends a post to X.
 
+The agent keeps articles from earlier searches and rejects repeat queries. It runs up to three searches by default. To change the limit, pass a positive number with `--max-searches`. At the end, the terminal shows the number of searches and why the agent stopped.
+
 <details>
 <summary>Agent workflow</summary>
 
 ```mermaid
 flowchart LR
-    Start([Start]) --> Search[Search for news once]
-    Search -->|Usable articles| Draft[Select an article and validate the draft]
-    Search -->|No usable articles| Skip[Report no suitable article]
-    Draft -->|No suitable article| Skip
+    Start([Start]) --> Search[Search for news and keep the results]
+    Search --> Decide{Model decision}
+    Decide -->|New query within the limit| Search
+    Decide -->|Valid article ID| Draft[Draft and validate the selected article]
+    Decide -->|Stop or search limit reached| Report[Show search count and reason]
     Draft -->|Valid draft| Preview[Show draft and source URL]
+    Draft -->|No suitable draft| Report
     Search -->|Search error| Error[Report the error]
+    Decide -->|Invalid decision or provider error| Error
     Draft -->|Draft error| Error
-    Skip --> Stop([Exit])
-    Preview --> Stop
-    Error --> Stop
+    Preview --> Report
+    Error --> Report
+    Report --> Stop([Exit])
 ```
 
 </details>
