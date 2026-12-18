@@ -1,7 +1,7 @@
 import sys
 
 from console_exit import run_with_exit_pause
-from post import x_post
+from post import post
 from post_creation import get_top_ai_story, get_tweet
 
 
@@ -29,7 +29,7 @@ def main() -> None:
         print("Canceled. Nothing was published.")
         return
 
-    x_post(post_text, source_url=source_url)
+    post(post_text, source_url=source_url)
 
 
 if __name__ == "__main__":
