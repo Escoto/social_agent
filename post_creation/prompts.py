@@ -26,6 +26,9 @@ _X_ENTITY_TAG = (
 )
 _X_POST_FORMAT = (
     "Return a single-line body without URLs, domain names, Markdown, mentions, or hashtags. "
+    "For a person in x_mention_names, use their full name if they are central to the post. "
+    "The publisher can insert the verified X handle after drafting. For other people, use their "
+    "first name when readers can identify them, or their full name for clarity. "
     "Return one or two distinct hashtags that fit the story in the hashtags array. "
     "Each hashtag starts with # and a letter, followed by letters, digits, or underscores. "
     + _X_ENTITY_TAG

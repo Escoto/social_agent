@@ -8,7 +8,16 @@ from post_history import (
     reserve_post,
     was_posted,
 )
-from social_proxy import PublishRequest, PublishResult, PublishStatus, SocialProxy
+from provider_profiles import load_profile
+from social_proxy import PublishRequest, PublishResult, PublishStatus, SocialError, SocialProxy
+
+
+_PUBLISH_PROFILES = {
+    "x": (
+        "X_PROFILE", ("CONSUMER_KEY", "CONSUMER_SECRET", "ACCESS_TOKEN", "ACCESS_TOKEN_SECRET"), ("ACCOUNT_ID",),
+    ),
+    "linkedin": ("LINKEDIN_PROFILE", ("ACCESS_TOKEN", "AUTHOR_URN"), ("API_VERSION",)),
+}
 
 
 class PublishHistoryError(RuntimeError):
@@ -26,7 +35,10 @@ def publish_approved_post(
 
 
 def _publish_post(text: str, network: str, source_url: str | None) -> PublishResult | None:
-    proxy = SocialProxy(network)
+    if network not in _PUBLISH_PROFILES:
+        raise SocialError("Select X or LinkedIn to publish.")
+    section, required, optional = _PUBLISH_PROFILES[network]
+    proxy = SocialProxy(network, settings=load_profile(section, *required, optional=optional))
     destination = {"network": network, "account_id": proxy.account_id}
     if was_posted(text, load_recent_posts(**destination)) or has_confirmed_post(text=text, **destination):
         return None

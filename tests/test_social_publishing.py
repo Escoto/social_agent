@@ -1,5 +1,4 @@
 import json
-import os
 from unittest.mock import Mock, patch
 
 from requests import Response
@@ -8,18 +7,18 @@ from requests.exceptions import ReadTimeout
 import main
 import post_history
 from post import PublishHistoryError, post
-from social_proxy import PublishRequest, PublishResult, PublishStatus, SocialError, SocialProxy
+from social_proxy import PublishRequest, PublishResult, PublishStatus, SocialProxy
 from tests.support import PublisherTestCase
 
 
 _TEXT = "Example model uses less memory. #AI"
 _SOURCE = "https://example.test/article"
 _POST_ID = "1234567890"
-_ENVIRONMENT = {
-    "X_POSTING_CONSUMER_KEY": "test-key",
-    "X_POSTING_CONSUMER_SECRET": "test-secret",
-    "X_POSTING_ACCESS_TOKEN": "test-token",
-    "X_POSTING_ACCESS_TOKEN_SECRET": "test-token-secret",
+_X_SETTINGS = {
+    "CONSUMER_KEY": "test-key",
+    "CONSUMER_SECRET": "test-secret",
+    "ACCESS_TOKEN": "test-token",
+    "ACCESS_TOKEN_SECRET": "test-token-secret",
 }
 
 
@@ -34,21 +33,21 @@ def _x_response(status: int, payload: object) -> Response:
 class SocialPublishingTests(PublisherTestCase):
     def setUp(self) -> None:
         super().setUp()
-        self.stack.enter_context(patch.dict(os.environ, _ENVIRONMENT))
+        self.write_profiles(X_PROFILE=_X_SETTINGS)
         self.http_request = self.stack.enter_context(patch("requests.sessions.Session.request"))
         self.http_request.side_effect = AssertionError("Unexpected HTTP request")
 
     def test_proxy_returns_post_id(self) -> None:
         self.http_request.side_effect = None
         self.http_request.return_value = _x_response(201, {"data": {"id": _POST_ID}})
-        result = SocialProxy(environment=_ENVIRONMENT).publish(PublishRequest(_TEXT))
+        result = SocialProxy(settings=_X_SETTINGS).publish(PublishRequest(_TEXT))
         self.assertEqual(result, PublishResult(PublishStatus.PUBLISHED, post_id=_POST_ID))
         self.assertFalse(self.history.exists())
 
     def test_proxy_selects_a_registered_platform(self) -> None:
         platform = Mock()
         factory = Mock(return_value=platform)
-        proxy = SocialProxy("EXAMPLE", environment={}, factories={"example": factory})
+        proxy = SocialProxy("EXAMPLE", settings={}, factories={"example": factory})
         request = PublishRequest(_TEXT)
         self.assertIs(proxy.publish(request), platform.publish.return_value)
         factory.assert_called_once_with({})
@@ -180,9 +179,11 @@ class SocialPublishingTests(PublisherTestCase):
         post_history.reconcile_post("x", "absent")
 
     def test_missing_credentials_stop_before_request(self) -> None:
-        with self.assertRaisesRegex(SocialError, "X_POSTING_CONSUMER_KEY"):
-            SocialProxy(environment={})
+        self.write_profiles(X_PROFILE={**_X_SETTINGS, "CONSUMER_KEY": ""})
+        with self.assertRaisesRegex(RuntimeError, r"Missing keys in \[X_PROFILE\].*CONSUMER_KEY"):
+            post(_TEXT)
         self.http_request.assert_not_called()
+        self.assertIsNone(post_history.load_pending_post("x"))
 
     def test_post_with_link_stops_before_request(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "Remove the link"):

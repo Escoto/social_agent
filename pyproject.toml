@@ -26,6 +26,7 @@ packages = [
     { include = "main.py" },
     { include = "post.py" },
     { include = "post_history.py" },
+    { include = "provider_profiles.py" },
     { include = "llm_proxy" },
     { include = "news_proxy" },
     { include = "post_creation" },

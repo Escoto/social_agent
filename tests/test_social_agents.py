@@ -60,6 +60,7 @@ class SocialAgentTests(PublisherTestCase):
         self.addCleanup(self._check_history)
         self.errors = self.stack.enter_context(redirect_stderr(io.StringIO()))
         self.stack.enter_context(patch.object(sys, "argv", ["social_agents"]))
+        self.write_profiles(NEWSAPI={"TOKEN": "example-news-token"})
         self.stack.enter_context(patch.dict(os.environ, {
             "X_POSTING_FREENEWS_API_TOKEN": "example-news-token",
             "X_POSTING_ACCESS_TOKEN": "example-x-token",
@@ -106,6 +107,7 @@ class SocialAgentTests(PublisherTestCase):
         codex_options = draft.kwargs
         self.assertNotIn(_SOURCE, codex_options["input"])
         self.assertNotIn("example-news-token", codex_options["input"])
+        self.assertNotIn("example-news-token", codex_options["env"].values())
         self.assertNotIn("X_POSTING_FREENEWS_API_TOKEN", codex_options["env"])
         self.assertNotIn("X_POSTING_ACCESS_TOKEN", codex_options["env"])
         self.assertNotIn("LINKEDIN_POSTING_ACCESS_TOKEN", codex_options["env"])
@@ -131,6 +133,19 @@ class SocialAgentTests(PublisherTestCase):
             f"Search 1 results (1 usable)\n  article-1  {_BODY} (example.test)\n    {_SOURCE}\n\n"
             "Searches performed: 1\nNo suitable article to preview.\n",
         )
+
+    def test_x_preview_inserts_only_saved_mentions_and_keeps_other_first_names(self) -> None:
+        self.profile_file.with_name("x_mentions.json").write_text(
+            '{"Example Leader": "@exampleleader"}', encoding="utf-8"
+        )
+        self._return_news([{**_NEWS[0], "description": "Example Leader and Dana Smith released the model."}])
+        self.codex_call.side_effect = [
+            _decision("select", article_ids=("article-1",)),
+            _draft(body="I'd try the model Example Leader and Dana just released."),
+        ]
+
+        self.assertEqual(main(), 0)
+        self.assertIn("I'd try the model @exampleleader and Dana just released. #AI", self.output.getvalue())
 
     def test_empty_plan_stops_without_writing_a_draft(self) -> None:
         self._return_news(_NEWS)

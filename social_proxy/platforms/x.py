@@ -13,19 +13,19 @@ _UNKNOWN_MESSAGE = "X may have accepted the post. Check the X account before you
 class XPlatform:
     """Send text to X with OAuth 1.0a user authentication."""
 
-    def __init__(self, environment: Mapping[str, str]) -> None:
-        self.account_id = environment.get("X_POSTING_ACCOUNT_ID", "").strip() or None
+    def __init__(self, settings: Mapping[str, str]) -> None:
+        self.account_id = settings.get("ACCOUNT_ID", "").strip() or None
         if self.account_id is not None and not (
             self.account_id.isascii() and self.account_id.isdecimal()
         ):
-            raise SocialError("X_POSTING_ACCOUNT_ID must be a numeric X user ID.")
+            raise SocialError("Use a numeric X user ID for ACCOUNT_ID.")
         credentials = {
-            field: environment.get(f"X_POSTING_{field.upper()}", "").strip()
+            field: settings.get(field.upper(), "").strip()
             for field in _CREDENTIALS
         }
-        missing = [f"X_POSTING_{field.upper()}" for field, value in credentials.items() if not value]
+        missing = [field.upper() for field, value in credentials.items() if not value]
         if missing:
-            raise SocialError(f"Missing X credentials in the environment: {', '.join(missing)}.")
+            raise SocialError(f"Missing X credentials: {', '.join(missing)}.")
         self._client = tweepy.Client(**credentials, return_type=dict)
 
     def publish(self, request: PublishRequest) -> PublishResult:

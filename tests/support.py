@@ -1,6 +1,7 @@
 import io
 import os
 import unittest
+from configparser import ConfigParser
 from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -18,6 +19,9 @@ class PublisherTestCase(unittest.TestCase):
         self.history = directory / "log.jsonl"
         self.legacy_history = directory / "log.json"
         self.custom_voice = directory / "custom_voice.md"
+        self.profile_file = directory / "social_agent" / ".profiles"
+        self.profile_file.parent.mkdir()
+        self.stack.enter_context(patch.object(Path, "home", return_value=directory))
         self.stack.enter_context(patch.multiple(
             post_history, LOG_PATH=self.history, LEGACY_LOG_PATH=self.legacy_history
         ))
@@ -39,3 +43,10 @@ class PublisherTestCase(unittest.TestCase):
                 target, side_effect=AssertionError(f"Unexpected call to {target}")
             ))
             self.addCleanup(guard.assert_not_called)
+
+    def write_profiles(self, **sections: dict[str, str]) -> None:
+        parser = ConfigParser(interpolation=None)
+        parser.optionxform = str
+        parser.read_dict(sections)
+        with self.profile_file.open("w", encoding="utf-8-sig") as file:
+            parser.write(file)

@@ -28,8 +28,8 @@ class NewsQuery:
 
 @dataclass(frozen=True)
 class NewsSettings:
-    values: Mapping[str, str | None] = field(default_factory=dict)
-    environment: Mapping[str, str] = field(default_factory=lambda: os.environ)
+    values: Mapping[str, str | None] = field(default_factory=dict, repr=False)
+    environment: Mapping[str, str] = field(default_factory=lambda: os.environ, repr=False)
     environment_aliases: Mapping[str, str] = field(default_factory=dict)
 
     def get(self, *names: str) -> str | None:

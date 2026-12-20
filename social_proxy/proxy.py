@@ -1,4 +1,3 @@
-import os
 from collections.abc import Callable, Mapping
 
 from .contracts import PublishRequest, PublishResult, SocialError, SocialPlatform
@@ -16,7 +15,7 @@ class SocialProxy:
         self,
         network: str = "x",
         *,
-        environment: Mapping[str, str] | None = None,
+        settings: Mapping[str, str] | None = None,
         factories: Mapping[str, PlatformFactory] | None = None,
     ) -> None:
         available: dict[str, PlatformFactory] = {"x": XPlatform, "linkedin": LinkedInPlatform}
@@ -26,7 +25,7 @@ class SocialProxy:
         if name not in available:
             choices = ", ".join(sorted(available))
             raise SocialError(f"Unknown social network {name!r}. Available networks: {choices}.")
-        self._platform = available[name](os.environ if environment is None else environment)
+        self._platform = available[name]({} if settings is None else settings)
 
     @property
     def account_id(self) -> str | None:
