@@ -119,8 +119,8 @@
 
   <rect x="684" y="973" width="262" height="105" rx="12" class="node publish"/>
   <text x="704" y="1000" class="small-heading">Append to log.jsonl</text>
-  <text x="704" y="1023" class="body">Save UTC date, text, and source URL.</text>
-  <text x="704" y="1042" class="body">Save the X ID and clear pending.</text>
+  <text x="704" y="1023" class="body">Save date, text, source, and network.</text>
+  <text x="704" y="1042" class="body">Save available IDs and clear pending.</text>
   <text x="704" y="1061" class="mono">Then print: Posted to X</text>
   <rect x="966" y="973" width="262" height="105" rx="12" class="node failure"/>
   <text x="986" y="1000" class="small-heading">Report the result</text>

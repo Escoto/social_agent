@@ -5,6 +5,8 @@
 /log.json
 /log.jsonl
 /pending_x_post.json
+/pending_linkedin_post.json
+/.history-backups/
 /.x_publish.lock
 /post_creation/custom_voice.md
 

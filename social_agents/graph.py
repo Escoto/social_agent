@@ -1,4 +1,5 @@
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, TypedDict
 
@@ -97,6 +98,7 @@ def _plan_error(
 def preview_posts(
     *, max_searches: int = DEFAULT_SEARCH_LIMIT, max_posts: int = DEFAULT_POST_LIMIT,
     network_limits: dict[str, int] | None = None,
+    on_search: Callable[[int, tuple[tuple[str, Article], ...]], None] | None = None,
 ) -> PreviewResult:
     if max_searches < 1:
         raise ValueError("The search limit must be at least one.")
@@ -111,11 +113,7 @@ def preview_posts(
         settings = news_settings()
         model = create_drafter()
         custom_voice = read_custom_voice()
-        history = load_recent_posts()
-        recent_posts = {
-            network: [entry for entry in history if entry.get("network", "x") == network]
-            for network in network_limits
-        }
+        recent_posts = {network: load_recent_posts(network=network) for network in network_limits}
         recent_sources = {
             network: recent_article_keys(entries) for network, entries in recent_posts.items()
         }
@@ -129,7 +127,11 @@ def preview_posts(
             candidates = search_candidates(settings, query)
         except RuntimeError as exc:
             return {"result": PreviewResult(len(queries), str(exc), failed=True)}
-        return {"queries": queries, "articles": _merge_articles(state["articles"], candidates)}
+        articles = _merge_articles(state["articles"], candidates)
+        if on_search is not None:
+            ids = {article_key(article.url): identifier for identifier, article in articles.items()}
+            on_search(len(queries), tuple((ids[article_key(article.url)], article) for article in candidates))
+        return {"queries": queries, "articles": articles}
 
     def decide(state: PreviewState) -> PreviewState:
         searches = len(state["queries"])

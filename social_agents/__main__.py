@@ -38,7 +38,7 @@ def main() -> int:
         default=DEFAULT_POST_LIMIT,
         help="Maximum number of posts to preview (default: %(default)s).",
     )
-    parser.add_argument("--publish", action="store_true", help="Ask for approval before each X post.")
+    parser.add_argument("--publish", action="store_true", help="Ask for approval before each post.")
     args = parser.parse_args()
 
     if args.publish and not (sys.stdin.isatty() and sys.stdout.isatty()):
@@ -56,12 +56,15 @@ def main() -> int:
         )
         return 1
 
+    from .publishing import review_and_publish, show_draft, show_fetched_articles
+
     try:
         networks = args.networks or (("x",) if args.publish else tuple(NETWORKS))
         result = preview_posts(
             max_searches=args.max_searches,
             max_posts=args.max_posts,
             network_limits={name: getattr(args, f"max_{name}_posts") for name in networks},
+            on_search=None if args.publish else show_fetched_articles,
         )
     except KeyboardInterrupt:
         print("Canceled.", file=sys.stderr)
@@ -69,8 +72,6 @@ def main() -> int:
     except RuntimeError as exc:
         print(exc, file=sys.stderr)
         return 1
-
-    from .publishing import review_and_publish, show_draft
 
     stream = sys.stderr if result.failed else sys.stdout
     print(
@@ -89,7 +90,7 @@ def main() -> int:
     except (EOFError, KeyboardInterrupt):
         print("Canceled. The remaining drafts were skipped.", file=sys.stderr)
         return 130
-    return 1 if result.failed else publish_status
+    return 1 if result.failed and publish_status == 0 else publish_status
 
 
 if __name__ == "__main__":

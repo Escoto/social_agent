@@ -72,7 +72,7 @@ class SocialPublishingTests(PublisherTestCase):
         self.assertEqual(entry["source_url"], _SOURCE)
         self.assertEqual(entry["network"], "x")
         self.assertEqual(entry["post_id"], _POST_ID)
-        self.assertIsNone(post_history.load_pending_x_post())
+        self.assertIsNone(post_history.load_pending_post("x"))
         self.assertIn("Posted to X", self.output.getvalue())
         self.assertIn("already in X history", self.output.getvalue())
 
@@ -102,7 +102,7 @@ class SocialPublishingTests(PublisherTestCase):
         self.assertNotIn("private provider details", str(caught.exception))
         self.http_request.assert_called_once()
         self.assertFalse(self.history.exists())
-        self.assertIsNone(post_history.load_pending_x_post())
+        self.assertIsNone(post_history.load_pending_post("x"))
 
     def test_unknown_results_do_not_retry_or_write_history(self) -> None:
         outcomes = (
@@ -121,10 +121,10 @@ class SocialPublishingTests(PublisherTestCase):
                     post(_TEXT)
                 self.http_request.assert_called_once()
                 self.assertFalse(self.history.exists())
-                with self.assertRaises(post_history.PendingXPostError):
+                with self.assertRaises(post_history.PendingPostError):
                     post(_TEXT)
                 self.http_request.assert_called_once()
-                post_history.reconcile_x_post("absent")
+                post_history.reconcile_post("x", "absent")
         self.assertNotIn("Posted to X", self.output.getvalue())
 
     def test_legacy_duplicate_stops_before_request(self) -> None:
@@ -143,11 +143,11 @@ class SocialPublishingTests(PublisherTestCase):
             with self.assertRaisesRegex(PublishHistoryError, _POST_ID):
                 post(_TEXT, source_url=_SOURCE)
         self.http_request.assert_called_once()
-        record.assert_called_once_with(_TEXT, source_url=_SOURCE, post_id=_POST_ID)
+        record.assert_called_once_with(_TEXT, source_url=_SOURCE, post_id=_POST_ID, network="x", account_id=None)
         self.assertNotIn("Posted to X", self.output.getvalue())
-        self.assertIsNotNone(post_history.load_pending_x_post())
+        self.assertIsNotNone(post_history.load_pending_post("x"))
 
-        post_history.reconcile_x_post(_POST_ID)
+        post_history.reconcile_post("x", _POST_ID)
         post(_TEXT, source_url=_SOURCE)
         entry, = post_history.load_recent_posts()
         self.assertEqual(entry["post_id"], _POST_ID)
@@ -161,23 +161,23 @@ class SocialPublishingTests(PublisherTestCase):
         self.http_request.assert_not_called()
 
     def test_recovery_does_not_record_an_existing_post_id_twice(self) -> None:
-        post_history.reserve_x_post(_TEXT, _SOURCE)
+        post_history.reserve_post("x", _TEXT, _SOURCE)
         post_history.record_published_post(_TEXT, source_url=_SOURCE, post_id=_POST_ID)
-        post_history.reconcile_x_post(_POST_ID)
+        post_history.reconcile_post("x", _POST_ID)
         entry, = post_history.load_recent_posts()
         self.assertEqual(entry["post_id"], _POST_ID)
-        self.assertIsNone(post_history.load_pending_x_post())
+        self.assertIsNone(post_history.load_pending_post("x"))
 
     def test_recovery_and_another_send_wait_for_an_active_send(self) -> None:
-        with post_history.lock_x_publish():
-            post_history.reserve_x_post(_TEXT, _SOURCE)
-            with self.assertRaises(post_history.PendingXPostError):
-                post_history.reconcile_x_post("absent")
-            with self.assertRaises(post_history.PendingXPostError):
+        with post_history.lock_publish():
+            post_history.reserve_post("x", _TEXT, _SOURCE)
+            with self.assertRaises(post_history.PendingPostError):
+                post_history.reconcile_post("x", "absent")
+            with self.assertRaises(post_history.PendingPostError):
                 post(_TEXT)
-        self.assertIsNotNone(post_history.load_pending_x_post())
+        self.assertIsNotNone(post_history.load_pending_post("x"))
         self.http_request.assert_not_called()
-        post_history.reconcile_x_post("absent")
+        post_history.reconcile_post("x", "absent")
 
     def test_missing_credentials_stop_before_request(self) -> None:
         with self.assertRaisesRegex(SocialError, "X_POSTING_CONSUMER_KEY"):

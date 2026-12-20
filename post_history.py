@@ -3,17 +3,20 @@ import json
 import os
 import re
 import unicodedata
+from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import BinaryIO, TypedDict
+from typing import Any, BinaryIO, TypedDict
 from urllib.parse import parse_qsl, urlsplit
 
 
 LOG_PATH = Path(__file__).with_name("log.jsonl")
 LEGACY_LOG_PATH = LOG_PATH.with_suffix(".json")
 HISTORY_LIMIT = 15
+SCHEMA_VERSION = 1
 READ_BLOCK_SIZE = 8192
 TRAILING_URL = re.compile(r"(?:^|\s)(https?://\S+)\s*$", re.IGNORECASE)
 TRAILING_HASHTAGS = re.compile(r"(?:\s+#[\w]+)+\s*$")
@@ -22,11 +25,13 @@ LINK_PATTERN = re.compile(
     re.IGNORECASE,
 )
 ArticleKey = tuple[str, str, tuple[tuple[str, str], ...]]
+HistoryRecord = dict[str, Any]
 
 
-class PendingXPost(TypedDict):
+class PendingPost(TypedDict):
     post: str
     source_url: str | None
+    account_id: str | None
 
 
 def contains_link(text: str) -> bool:
@@ -39,25 +44,29 @@ def _is_post_record(entry: object) -> bool:
         isinstance(entry, dict)
         and isinstance(entry.get("date"), str)
         and isinstance(entry.get("post"), str)
-        and isinstance(entry.get("source_url", ""), str)
+        and all(isinstance(entry.get(key), (str, type(None)))
+                for key in ("source_url", "account_id", "post_id"))
+        and isinstance(entry.get("network", "x"), str)
     )
 
 
-def _load_legacy_posts() -> list[dict[str, str]]:
+def _parse_legacy_posts(source: str) -> list[HistoryRecord]:
+    history = json.loads(source)
+    posts = history.get("posts") if isinstance(history, dict) else None
+    if not isinstance(posts, list) or any(not _is_post_record(entry) for entry in posts):
+        raise ValueError("Invalid legacy history.")
+    return posts
+
+
+def _load_legacy_posts() -> list[HistoryRecord]:
     try:
-        history = json.loads(LEGACY_LOG_PATH.read_text(encoding="utf-8-sig"))
+        return _parse_legacy_posts(LEGACY_LOG_PATH.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         return []
     except (OSError, ValueError) as exc:
         raise RuntimeError("Could not read the legacy log.json.") from exc
 
-    posts = history.get("posts") if isinstance(history, dict) else None
-    if not isinstance(posts, list) or any(not _is_post_record(entry) for entry in posts):
-        raise RuntimeError("log.json must contain a posts list with date and post strings.")
-    return posts
-
-
-def _encode_post(entry: dict[str, str]) -> bytes:
+def _encode_post(entry: HistoryRecord) -> bytes:
     return (json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
 
 
@@ -82,54 +91,60 @@ def migrate_legacy_history() -> int:
     return len(posts)
 
 
-def _read_tail(file: BinaryIO, limit: int) -> list[bytes]:
+def _reverse_lines(file: BinaryIO) -> Iterator[bytes]:
     offset = file.seek(0, os.SEEK_END)
     remainder = b""
-    latest = []
-    while offset and len(latest) < limit:
+    while offset:
         size = min(offset, READ_BLOCK_SIZE)
         offset -= size
         file.seek(offset)
         lines = (file.read(size) + remainder).split(b"\n")
         # The first fragment may continue in the previous block.
         remainder = lines[0]
-        for line in reversed(lines[1:]):
-            if line.strip():
-                latest.append(line)
-                if len(latest) == limit:
-                    break
-
-    if len(latest) < limit and remainder.strip():
-        latest.append(remainder)
-    return latest[::-1]
+        yield from (line for line in reversed(lines[1:]) if line.strip())
+    if remainder.strip():
+        yield remainder
 
 
-def load_recent_posts(limit: int = HISTORY_LIMIT) -> list[dict[str, str]]:
+def _matches_destination(entry: HistoryRecord, network: str | None, account_id: str | None) -> bool:
+    return (network is None or entry.get("network", "x") == network) and (
+        account_id is None or entry.get("account_id") in (None, account_id)
+    )
+
+
+def load_recent_posts(
+    limit: int = HISTORY_LIMIT, *, network: str | None = None, account_id: str | None = None
+) -> list[HistoryRecord]:
     if limit < 1:
         raise ValueError("The history limit must be at least 1.")
     try:
         with LOG_PATH.open("rb") as file:
-            posts = [json.loads(line) for line in _read_tail(file, limit)]
+            posts = []
+            for line in _reverse_lines(file):
+                entry = json.loads(line)
+                if not _is_post_record(entry):
+                    raise ValueError("Invalid history record.")
+                if _matches_destination(entry, network, account_id):
+                    posts.append(entry)
+                    if len(posts) == limit:
+                        break
+            return posts[::-1]
     except FileNotFoundError:
-        return _load_legacy_posts()[-limit:]
+        return [entry for entry in _load_legacy_posts()
+                if _matches_destination(entry, network, account_id)][-limit:]
     except (OSError, ValueError) as exc:
         raise RuntimeError("Could not read recent entries from log.jsonl.") from exc
 
-    if any(not _is_post_record(entry) for entry in posts):
-        raise RuntimeError("Each log.jsonl record must contain date and post strings.")
-    return posts
-
-
 def record_published_post(
-    post: str, *, source_url: str | None = None, post_id: str | None = None
+    post: str, *, source_url: str | None = None, post_id: str | None = None,
+    network: str = "x", account_id: str | None = None,
 ) -> None:
     migrate_legacy_history()
     date = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    entry = {"date": date, "post": post, "network": "x"}
-    if source_url:
-        entry["source_url"] = source_url
-    if post_id:
-        entry["post_id"] = post_id
+    entry = {
+        "schema_version": SCHEMA_VERSION, "date": date, "post": post, "network": network,
+        "source_url": source_url, "account_id": account_id, "post_id": post_id,
+    }
 
     with LOG_PATH.open("a+b") as file:
         record = _encode_post(entry)
@@ -142,10 +157,79 @@ def record_published_post(
         os.fsync(file.fileno())
 
 
-def has_confirmed_x_post(*, text: str | None = None, post_id: str | None = None) -> bool:
-    """Check all confirmed X records, including records without a network field."""
-    def matches(entry: dict[str, str]) -> bool:
-        return entry.get("network", "x") == "x" and (
+@dataclass(frozen=True)
+class HistoryMigration:
+    source: Path | None
+    records: int
+    updates: int
+    backup: Path | None = None
+
+
+def _migrate_history(*, apply: bool) -> HistoryMigration:
+    source = LOG_PATH if LOG_PATH.exists() else LEGACY_LOG_PATH
+    try:
+        original = source.read_bytes()
+    except FileNotFoundError:
+        return HistoryMigration(None, 0, 0)
+    try:
+        decoded = original.decode("utf-8-sig")
+        if source == LOG_PATH:
+            records = [json.loads(line) for line in decoded.split("\n") if line.strip()]
+        else:
+            records = _parse_legacy_posts(decoded)
+        if any(not _is_post_record(entry) for entry in records):
+            raise ValueError("Invalid publishing history record.")
+        if any(entry.get("schema_version", SCHEMA_VERSION) != SCHEMA_VERSION for entry in records):
+            raise ValueError("Unsupported history schema version.")
+    except ValueError as exc:
+        raise RuntimeError(f"Could not migrate {source.name}. Check its format and schema version.") from exc
+
+    updated = [
+        {"schema_version": SCHEMA_VERSION, "network": "x", "account_id": None,
+         "post_id": None, "source_url": None, **entry}
+        for entry in records
+    ]
+    updates = sum(before != after for before, after in zip(records, updated))
+    if not apply or (source == LOG_PATH and not updates):
+        return HistoryMigration(source, len(records), updates)
+
+    backup_dir = LOG_PATH.parent / ".history-backups"
+    backup_dir.mkdir(exist_ok=True)
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    backup = backup_dir / f"{source.name}.{timestamp}.bak"
+    with backup.open("xb") as file:
+        file.write(original)
+        file.flush()
+        os.fsync(file.fileno())
+
+    file = NamedTemporaryFile(mode="wb", dir=backup_dir, delete=False)
+    staged = Path(file.name)
+    try:
+        with file:
+            for entry in updated:
+                file.write(_encode_post(entry))
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(staged, LOG_PATH)
+    finally:
+        staged.unlink(missing_ok=True)
+    return HistoryMigration(source, len(records), updates, backup)
+
+
+def migrate_history(*, apply: bool = False) -> HistoryMigration:
+    if apply:
+        with lock_publish():
+            return _migrate_history(apply=True)
+    return _migrate_history(apply=False)
+
+
+def has_confirmed_post(
+    *, network: str, account_id: str | None = None,
+    text: str | None = None, post_id: str | None = None,
+) -> bool:
+    """Check all confirmed records for a destination, including older X records."""
+    def matches(entry: HistoryRecord) -> bool:
+        return _matches_destination(entry, network, account_id) and (
             (post_id is not None and entry.get("post_id") == post_id)
             or (text is not None and entry["post"].strip() == text.strip())
         )
@@ -164,24 +248,26 @@ def has_confirmed_x_post(*, text: str | None = None, post_id: str | None = None)
     except FileNotFoundError:
         return any(matches(entry) for entry in _load_legacy_posts())
     except (OSError, ValueError) as exc:
-        raise RuntimeError("Could not verify confirmed X posts in log.jsonl.") from exc
+        raise RuntimeError("Could not verify confirmed posts in log.jsonl.") from exc
 
 
-def _pending_x_path() -> Path:
-    return LOG_PATH.with_name("pending_x_post.json")
+def _pending_path(network: str) -> Path:
+    if network not in ("x", "linkedin"):
+        raise ValueError("Unknown publish network.")
+    return LOG_PATH.with_name(f"pending_{network}_post.json")
 
 
-class PendingXPostError(RuntimeError):
-    """An earlier X send needs to finish or be checked by the operator."""
+class PendingPostError(RuntimeError):
+    """An earlier send needs to finish or be checked by the operator."""
 
 
 @contextmanager
-def lock_x_publish():
+def lock_publish():
     """Keep local sends and recovery operations separate until the handle closes."""
     try:
         handle = LOG_PATH.with_name(".x_publish.lock").open("a+b")
     except OSError as exc:
-        raise RuntimeError("Could not open the local X publish lock.") from exc
+        raise RuntimeError("Could not open the local publish lock.") from exc
     with handle:
         try:
             if os.name == "nt":
@@ -194,64 +280,70 @@ def lock_x_publish():
 
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
-            raise PendingXPostError("Could not lock X history. Wait for other publisher commands to exit.") from exc
+            raise PendingPostError("Could not lock publish history. Wait for other publisher commands to exit.") from exc
         yield
 
 
-def reserve_x_post(text: str, source_url: str | None) -> None:
-    """Record the exact request before sending it. Allow one pending send at a time."""
-    request = {"post": text, "source_url": source_url}
+def reserve_post(network: str, text: str, source_url: str | None, account_id: str | None = None) -> None:
+    """Record the exact request before sending it. Allow one pending send per network."""
+    request = {"post": text, "source_url": source_url, "account_id": account_id}
     try:
-        with _pending_x_path().open("x", encoding="utf-8") as file:
+        with _pending_path(network).open("x", encoding="utf-8") as file:
             json.dump(request, file, ensure_ascii=False)
             file.flush()
             os.fsync(file.fileno())
     except FileExistsError:
-        raise PendingXPostError(
-            "An X post is pending. Check the X account and use post_history.py "
-            "--pending-x-post before you try again."
+        raise PendingPostError(
+            f"A post is pending for {network}. Check the account and use post_history.py "
+            f"--network {network} --pending-post before you try again."
         ) from None
     except OSError as exc:
-        raise RuntimeError("Could not save the pending X post.") from exc
+        raise RuntimeError("Could not save the pending post.") from exc
 
 
-def clear_pending_x_post() -> None:
+def clear_pending_post(network: str) -> None:
     try:
-        _pending_x_path().unlink()
+        _pending_path(network).unlink()
     except OSError as exc:
-        raise RuntimeError("Could not clear the pending X post.") from exc
+        raise RuntimeError("Could not clear the pending post.") from exc
 
 
-def load_pending_x_post() -> PendingXPost | None:
+def load_pending_post(network: str) -> PendingPost | None:
     try:
-        request = json.loads(_pending_x_path().read_text(encoding="utf-8"))
+        request = json.loads(_pending_path(network).read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as exc:
-        raise RuntimeError("Could not read the pending X post.") from exc
+        raise RuntimeError("Could not read the pending post.") from exc
     if (
         not isinstance(request, dict)
         or not isinstance(request.get("post"), str)
         or not isinstance(request.get("source_url"), (str, type(None)))
+        or not isinstance(request.get("account_id"), (str, type(None)))
     ):
-        raise RuntimeError("Invalid pending X post record.")
-    return {"post": request["post"], "source_url": request.get("source_url")}
+        raise RuntimeError("Invalid pending post record.")
+    return {
+        "post": request["post"], "source_url": request.get("source_url"),
+        "account_id": request.get("account_id"),
+    }
 
 
-def reconcile_x_post(outcome: str) -> None:
+def reconcile_post(network: str, outcome: str) -> None:
     """Apply the operator's verified result."""
-    with lock_x_publish():
-        pending = load_pending_x_post()
+    with lock_publish():
+        pending = load_pending_post(network)
         if pending is None:
-            raise RuntimeError("There is no pending X post.")
+            raise RuntimeError(f"There is no pending post for {network}.")
         if outcome != "absent":
-            if not outcome.isascii() or not outcome.isdecimal():
-                raise RuntimeError("Enter the confirmed X post ID or absent after you check X.")
-            if not has_confirmed_x_post(post_id=outcome):
+            id_format = r"[0-9]+" if network == "x" else r"urn:li:(?:share|ugcPost):[0-9]+"
+            if not re.fullmatch(id_format, outcome):
+                raise RuntimeError("Enter the confirmed post ID or absent after you check the account.")
+            if not has_confirmed_post(network=network, post_id=outcome):
                 record_published_post(
-                    pending["post"], source_url=pending["source_url"], post_id=outcome
+                    pending["post"], source_url=pending["source_url"], post_id=outcome,
+                    network=network, account_id=pending["account_id"],
                 )
-        clear_pending_x_post()
+        clear_pending_post(network)
 
 
 def _normalized_post_text(post: str) -> str:
@@ -260,7 +352,7 @@ def _normalized_post_text(post: str) -> str:
     return " ".join(re.findall(r"\w+", unicodedata.normalize("NFKC", body).casefold()))
 
 
-def was_posted(post: str, recent_posts: list[dict[str, str]]) -> bool:
+def was_posted(post: str, recent_posts: list[HistoryRecord]) -> bool:
     normalized = _normalized_post_text(post)
     return any(
         post.strip() == entry["post"].strip()
@@ -289,7 +381,7 @@ def article_key(post_or_url: str) -> ArticleKey | None:
     return link.hostname.removeprefix("www."), link.path.rstrip("/"), query
 
 
-def recent_article_keys(recent_posts: list[dict[str, str]]) -> set[ArticleKey]:
+def recent_article_keys(recent_posts: list[HistoryRecord]) -> set[ArticleKey]:
     return {
         key
         for entry in recent_posts
@@ -298,23 +390,45 @@ def recent_article_keys(recent_posts: list[dict[str, str]]) -> set[ArticleKey]:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Print the most recent published X posts.")
+    parser = argparse.ArgumentParser(description="Show or manage local publish history.")
     parser.add_argument("--limit", type=int, default=HISTORY_LIMIT, help="Number of posts to show (default: 15).")
+    parser.add_argument("--network", choices=("x", "linkedin", "all"), default="x")
     recovery = parser.add_mutually_exclusive_group()
     recovery.add_argument("--pending-x-post", action="store_true", help="Show the pending X post.")
+    recovery.add_argument("--pending-post", action="store_true", help="Show the selected network's pending post.")
+    recovery.add_argument(
+        "--migrate-history", nargs="?", const="dry-run", choices=("dry-run", "apply"),
+        help="Preview the history migration. Use apply to back up and update the log.",
+    )
     recovery.add_argument(
         "--resolve-x-post", metavar="POST_ID_OR_ABSENT",
         help="Record a verified outcome after all publisher commands exit.",
     )
+    recovery.add_argument("--resolve-post", metavar="POST_ID_OR_ABSENT")
     args = parser.parse_args()
     if args.limit < 1:
         parser.error("--limit must be at least 1.")
     try:
-        if args.resolve_x_post:
-            reconcile_x_post(args.resolve_x_post)
+        if args.migrate_history:
+            migration = migrate_history(apply=args.migrate_history == "apply")
+            print(f"History records: {migration.records}. Records to backfill or backfilled: {migration.updates}.")
+            if migration.backup:
+                print(f"Backup: {migration.backup}")
+        elif args.resolve_x_post:
+            reconcile_post("x", args.resolve_x_post)
             print("Resolved the pending X post.")
+        elif args.pending_x_post:
+            print(json.dumps(load_pending_post("x"), indent=2))
+        elif args.resolve_post or args.pending_post:
+            if args.network == "all":
+                parser.error("Select x or linkedin for a pending post.")
+            if args.resolve_post:
+                reconcile_post(args.network, args.resolve_post)
+                print("Resolved the pending post.")
+            else:
+                print(json.dumps(load_pending_post(args.network), indent=2))
         else:
-            records = load_pending_x_post() if args.pending_x_post else load_recent_posts(args.limit)
+            records = load_recent_posts(args.limit, network=None if args.network == "all" else args.network)
             print(json.dumps(records, indent=2))
     except (RuntimeError, OSError) as exc:
         raise SystemExit(str(exc)) from None
