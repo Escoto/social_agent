@@ -59,7 +59,7 @@ poetry install --extras agent
 poetry run python -m social_agents
 ```
 
-Both previews use the same news settings, writing guidance, and draft checks. They contact Free News API and Codex. The interactive publisher is the only command that sends a post to X.
+Both previews use the same news settings, writing guidance, and draft checks. They contact Free News API and Codex. To send a post from the agent, use `--publish` and approve each draft in the terminal.
 
 The agent keeps articles from earlier searches and rejects repeat queries. It runs up to three searches by default. To change the limit, pass a positive number with `--max-searches`. At the end, the terminal shows the number of searches and why the agent stopped.
 
@@ -81,7 +81,15 @@ flowchart LR
     Draft --> Preview[Show each source and validation result]
     Search -->|Search error| Error[Report the error]
     Decide -->|Invalid decision or provider error| Error
-    Preview --> Report
+    Preview -->|Preview mode| Report
+    Preview -->|Publish mode| Review[Review exact text and source for each valid X draft]
+    Review -->|Approved| Send[Send to X and record confirmed results]
+    Review -->|Declined| Next{More drafts}
+    Review -->|Interrupted or end of input| Report
+    Send -->|Confirmed or rejected| Next
+    Send -->|Unknown outcome or history error| Report
+    Next -->|Yes| Review
+    Next -->|No| Report
     Error --> Report
     Report --> Stop([Exit])
 ```
@@ -135,6 +143,14 @@ poetry run python main.py
 
 This command makes a fresh draft. Review the text and source, then type **`y`** or **`yes`** to publish, or press **Enter** to cancel. X receives the text and one or two hashtags. The source URL stays in the terminal and local history.
 
+To review and publish several drafts, run the agent with the same X credentials in an interactive terminal.
+
+```bash
+poetry run python -m social_agents --publish
+```
+
+Approve each valid draft after you review the network, exact text, and source. Press **Enter** to decline the current draft. Press **Ctrl+C** or end the input to stop the remaining sends. The agent reports each send result. An unknown outcome or a history error stops the batch.
+
 ### Review your publish history
 
 ```bash
@@ -142,13 +158,26 @@ poetry run python post_history.py
 poetry run python post_history.py --limit 50
 ```
 
-The first command shows the latest 15 posts. Each successful publication adds the time, text, and source URL to `log.jsonl`. Draft selection and duplicate checks use the latest 15 records. Keep any old `log.json` as a backup after migration. Git ignores both history files and `.env`.
+The first command shows the latest 15 posts. Each successful publication adds the time, text, source URL, network, and X post ID to `log.jsonl`. Records without a network count as X posts. Draft selection and similar-text checks use the latest 15 records. Before a send, the publisher also checks the full history for the same text. Keep any old `log.json` as a backup after migration. Git ignores the history files, the pending post file, and `.env`.
 
 ### If publishing fails
 
 - **HTTP 402** — Check your API credits in the [X Developer Console](https://console.x.com/).
-- **Unknown result** — Check your X account before you try again.
-- **History write failed after X accepted the post** — Use the post ID in the error to check your X account. Check the local history before you run the command again.
+- **Unknown result or failed history update** — Resolve the pending post before you publish again.
+
+Wait for all publisher commands to exit. Show the pending post, then check the exact text in your X account.
+
+```bash
+poetry run python post_history.py --pending-x-post
+```
+
+If X accepted the post, record its verified ID. Substitute the actual numeric ID for `POST_ID`.
+
+```bash
+poetry run python post_history.py --resolve-x-post POST_ID
+```
+
+If you verified that X did not accept the post, clear the record with `poetry run python post_history.py --resolve-x-post absent`. Resolve the record only after you confirm the outcome.
 
 ## How it works
 

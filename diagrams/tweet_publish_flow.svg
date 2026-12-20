@@ -108,7 +108,7 @@
   <rect x="684" y="814" width="544" height="101" rx="12" class="node publish"/>
   <text x="706" y="843" class="heading">Publish through the social proxy</text>
   <text x="706" y="866" class="mono">post.post → social_proxy → X adapter → X API</text>
-  <text x="706" y="889" class="body">The X adapter uses the X credentials and sends only the draft text.</text>
+  <text x="706" y="889" class="body">Save a pending record before the X adapter sends the draft text.</text>
   <text x="706" y="908" class="body">The adapter reads the response and returns the result.</text>
 
   <path class="join" d="M956 915 V936 H815 M956 936 H1097"/>
@@ -120,12 +120,12 @@
   <rect x="684" y="973" width="262" height="105" rx="12" class="node publish"/>
   <text x="704" y="1000" class="small-heading">Append to log.jsonl</text>
   <text x="704" y="1023" class="body">Save UTC date, text, and source URL.</text>
-  <text x="704" y="1042" class="body">Keep the full publish history.</text>
+  <text x="704" y="1042" class="body">Save the X ID and clear pending.</text>
   <text x="704" y="1061" class="mono">Then print: Posted to X</text>
   <rect x="966" y="973" width="262" height="105" rx="12" class="node failure"/>
   <text x="986" y="1000" class="small-heading">Report the result</text>
   <text x="986" y="1023" class="body">Exit and keep the history as it is.</text>
-  <text x="986" y="1042" class="body">If the result is unknown, check X</text>
-  <text x="986" y="1061" class="body">before you try again.</text>
+  <text x="986" y="1042" class="body">If the result is unknown, keep</text>
+  <text x="986" y="1061" class="body">the pending record and check X.</text>
   <text x="684" y="1105" class="body">If the history write fails, report that X accepted the post and show its ID.</text>
 </svg>

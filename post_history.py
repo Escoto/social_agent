@@ -3,10 +3,11 @@ import json
 import os
 import re
 import unicodedata
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import BinaryIO
+from typing import BinaryIO, TypedDict
 from urllib.parse import parse_qsl, urlsplit
 
 
@@ -21,6 +22,11 @@ LINK_PATTERN = re.compile(
     re.IGNORECASE,
 )
 ArticleKey = tuple[str, str, tuple[tuple[str, str], ...]]
+
+
+class PendingXPost(TypedDict):
+    post: str
+    source_url: str | None
 
 
 def contains_link(text: str) -> bool:
@@ -114,12 +120,16 @@ def load_recent_posts(limit: int = HISTORY_LIMIT) -> list[dict[str, str]]:
     return posts
 
 
-def record_published_post(post: str, *, source_url: str | None = None) -> None:
+def record_published_post(
+    post: str, *, source_url: str | None = None, post_id: str | None = None
+) -> None:
     migrate_legacy_history()
     date = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    entry = {"date": date, "post": post}
+    entry = {"date": date, "post": post, "network": "x"}
     if source_url:
         entry["source_url"] = source_url
+    if post_id:
+        entry["post_id"] = post_id
 
     with LOG_PATH.open("a+b") as file:
         record = _encode_post(entry)
@@ -128,6 +138,120 @@ def record_published_post(post: str, *, source_url: str | None = None) -> None:
             if file.read(1) != b"\n":
                 record = b"\n" + record
         file.write(record)
+        file.flush()
+        os.fsync(file.fileno())
+
+
+def has_confirmed_x_post(*, text: str | None = None, post_id: str | None = None) -> bool:
+    """Check all confirmed X records, including records without a network field."""
+    def matches(entry: dict[str, str]) -> bool:
+        return entry.get("network", "x") == "x" and (
+            (post_id is not None and entry.get("post_id") == post_id)
+            or (text is not None and entry["post"].strip() == text.strip())
+        )
+
+    try:
+        with LOG_PATH.open(encoding="utf-8") as file:
+            for line in file:
+                if not line.strip():
+                    continue
+                entry = json.loads(line)
+                if not _is_post_record(entry):
+                    raise ValueError("Invalid history record.")
+                if matches(entry):
+                    return True
+            return False
+    except FileNotFoundError:
+        return any(matches(entry) for entry in _load_legacy_posts())
+    except (OSError, ValueError) as exc:
+        raise RuntimeError("Could not verify confirmed X posts in log.jsonl.") from exc
+
+
+def _pending_x_path() -> Path:
+    return LOG_PATH.with_name("pending_x_post.json")
+
+
+class PendingXPostError(RuntimeError):
+    """An earlier X send needs to finish or be checked by the operator."""
+
+
+@contextmanager
+def lock_x_publish():
+    """Keep local sends and recovery operations separate until the handle closes."""
+    try:
+        handle = LOG_PATH.with_name(".x_publish.lock").open("a+b")
+    except OSError as exc:
+        raise RuntimeError("Could not open the local X publish lock.") from exc
+    with handle:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise PendingXPostError("Could not lock X history. Wait for other publisher commands to exit.") from exc
+        yield
+
+
+def reserve_x_post(text: str, source_url: str | None) -> None:
+    """Record the exact request before sending it. Allow one pending send at a time."""
+    request = {"post": text, "source_url": source_url}
+    try:
+        with _pending_x_path().open("x", encoding="utf-8") as file:
+            json.dump(request, file, ensure_ascii=False)
+            file.flush()
+            os.fsync(file.fileno())
+    except FileExistsError:
+        raise PendingXPostError(
+            "An X post is pending. Check the X account and use post_history.py "
+            "--pending-x-post before you try again."
+        ) from None
+    except OSError as exc:
+        raise RuntimeError("Could not save the pending X post.") from exc
+
+
+def clear_pending_x_post() -> None:
+    try:
+        _pending_x_path().unlink()
+    except OSError as exc:
+        raise RuntimeError("Could not clear the pending X post.") from exc
+
+
+def load_pending_x_post() -> PendingXPost | None:
+    try:
+        request = json.loads(_pending_x_path().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        raise RuntimeError("Could not read the pending X post.") from exc
+    if (
+        not isinstance(request, dict)
+        or not isinstance(request.get("post"), str)
+        or not isinstance(request.get("source_url"), (str, type(None)))
+    ):
+        raise RuntimeError("Invalid pending X post record.")
+    return {"post": request["post"], "source_url": request.get("source_url")}
+
+
+def reconcile_x_post(outcome: str) -> None:
+    """Apply the operator's verified result."""
+    with lock_x_publish():
+        pending = load_pending_x_post()
+        if pending is None:
+            raise RuntimeError("There is no pending X post.")
+        if outcome != "absent":
+            if not outcome.isascii() or not outcome.isdecimal():
+                raise RuntimeError("Enter the confirmed X post ID or absent after you check X.")
+            if not has_confirmed_x_post(post_id=outcome):
+                record_published_post(
+                    pending["post"], source_url=pending["source_url"], post_id=outcome
+                )
+        clear_pending_x_post()
 
 
 def _normalized_post_text(post: str) -> str:
@@ -176,10 +300,21 @@ def recent_article_keys(recent_posts: list[dict[str, str]]) -> set[ArticleKey]:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Print the most recent published X posts.")
     parser.add_argument("--limit", type=int, default=HISTORY_LIMIT, help="Number of posts to show (default: 15).")
+    recovery = parser.add_mutually_exclusive_group()
+    recovery.add_argument("--pending-x-post", action="store_true", help="Show the pending X post.")
+    recovery.add_argument(
+        "--resolve-x-post", metavar="POST_ID_OR_ABSENT",
+        help="Record a verified outcome after all publisher commands exit.",
+    )
     args = parser.parse_args()
     if args.limit < 1:
         parser.error("--limit must be at least 1.")
     try:
-        print(json.dumps(load_recent_posts(args.limit), indent=2))
-    except RuntimeError as exc:
+        if args.resolve_x_post:
+            reconcile_x_post(args.resolve_x_post)
+            print("Resolved the pending X post.")
+        else:
+            records = load_pending_x_post() if args.pending_x_post else load_recent_posts(args.limit)
+            print(json.dumps(records, indent=2))
+    except (RuntimeError, OSError) as exc:
         raise SystemExit(str(exc)) from None

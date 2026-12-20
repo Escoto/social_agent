@@ -28,7 +28,12 @@ def main() -> int:
         default=DEFAULT_POST_LIMIT,
         help="Maximum number of posts to preview (default: %(default)s).",
     )
+    parser.add_argument("--publish", action="store_true", help="Ask for approval before each X post.")
     args = parser.parse_args()
+
+    if args.publish and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("Publishing requires an interactive terminal.", file=sys.stderr)
+        return 1
 
     try:
         from .graph import preview_x_posts
@@ -50,18 +55,21 @@ def main() -> int:
         print(exc, file=sys.stderr)
         return 1
 
-    for number, draft in enumerate(result.drafts, start=1):
-        print(f"Draft {number} ({draft.article_id})")
-        if draft.text is not None:
-            print(f"Preview:\n{draft.text}\n")
-        print(f"Article source:\n{draft.source_url}")
-        print(f"Validation: {draft.status.capitalize()}")
-        if draft.reason:
-            print(draft.reason)
-        print()
+    from .publishing import review_and_publish, show_draft
+
+    try:
+        if args.publish:
+            publish_status = review_and_publish(result.drafts)
+        else:
+            for number, draft in enumerate(result.drafts, start=1):
+                show_draft(number, draft)
+            publish_status = 0
+    except (EOFError, KeyboardInterrupt):
+        print("Canceled. The remaining drafts were skipped.", file=sys.stderr)
+        return 130
     stream = sys.stderr if result.failed else sys.stdout
     print(f"Searches performed: {result.searches}\n{result.reason}", file=stream)
-    return 1 if result.failed else 0
+    return 1 if result.failed else publish_status
 
 
 if __name__ == "__main__":
