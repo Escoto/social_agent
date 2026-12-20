@@ -1,8 +1,8 @@
-# Social Posting
+# Social Agent
 
 **Turn recent AI news into drafts for X and LinkedIn that you can review before you publish.**
 
-Social Posting finds a story, drafts a short post with Codex, and shows the original article so you can check the facts. Use preview mode to try it without social network credentials. When you are ready to publish, you approve the exact text in the terminal.
+Social Agent finds a story, drafts a short post with Codex, and shows the original article so you can check the facts. Use preview mode to try it without social network credentials. When you are ready to publish, you approve the exact text in the terminal.
 
 [Quick start](#quick-start) · [Provider profile](#provider-profile) · [Custom voice](#custom-voice) · [Publish](#publish-to-x) · [Contribute](#contribute)
 
@@ -36,7 +36,7 @@ Article source:
 https://example.org/news/speech-model
 ```
 
-On Windows, Social Posting can also find the CLI bundled with the Codex desktop app. If PowerShell cannot find `poetry`, try `python -m poetry` in its place. Poetry uses separate virtual environments for Windows and WSL.
+On Windows, Social Agent can also find the CLI bundled with the Codex desktop app. If PowerShell cannot find `poetry`, try `python -m poetry` in its place. Poetry uses separate virtual environments for Windows and WSL.
 
 ## Provider profile
 

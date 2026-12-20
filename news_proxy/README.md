@@ -24,4 +24,4 @@ The news publisher owns the query and editorial choices, including candidate pre
 2. Register a factory that takes `NewsSettings` in [proxy.py](proxy.py), or pass it as `NewsProxy(..., factories={"example": create_source})`.
 3. Configure one name to switch sources or comma-separated names to combine them. For example, `NEWS_SOURCES=freenews,example` would combine Free News API and a source registered as `example`.
 
-Free News API is the only built-in source. Library callers can use `FREENEWS_API_KEY` or `FREENEWS_API_TOKEN` in the environment or in explicit settings. A caller can use `NewsSettings.environment_aliases` to map either setting name to a different environment variable. Social Posting supplies the token from `[NEWSAPI]` in the [provider profile](../README.md#provider-profile).
+Free News API is the only built-in source. Library callers can use `FREENEWS_API_KEY` or `FREENEWS_API_TOKEN` in the environment or in explicit settings. A caller can use `NewsSettings.environment_aliases` to map either setting name to a different environment variable. Social Agent supplies the token from `[NEWSAPI]` in the [provider profile](../README.md#provider-profile).
