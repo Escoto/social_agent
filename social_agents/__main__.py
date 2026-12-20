@@ -57,6 +57,13 @@ def main() -> int:
 
     from .publishing import review_and_publish, show_draft
 
+    stream = sys.stderr if result.failed else sys.stdout
+    print(
+        f"Searches performed: {result.searches}\n{result.reason}",
+        file=stream,
+        end="\n\n" if result.drafts else "\n",
+        flush=True,
+    )
     try:
         if args.publish:
             publish_status = review_and_publish(result.drafts)
@@ -67,8 +74,6 @@ def main() -> int:
     except (EOFError, KeyboardInterrupt):
         print("Canceled. The remaining drafts were skipped.", file=sys.stderr)
         return 130
-    stream = sys.stderr if result.failed else sys.stdout
-    print(f"Searches performed: {result.searches}\n{result.reason}", file=stream)
     return 1 if result.failed else publish_status
 
 

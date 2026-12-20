@@ -138,7 +138,9 @@ class SocialAgentTests(PublisherTestCase):
         self.assertIn(f"Preview:\n{_BODY} #AI\n\nArticle source:\n{_SOURCE}", output)
         self.assertIn(f"Preview:\n{_SECOND_BODY} #AI\n\nArticle source:\n{_SECOND_SOURCE}", output)
         self.assertEqual(output.count("Validation: Valid"), 2)
-        self.assertIn("2 drafts are ready for preview.", output)
+        self.assertTrue(output.startswith(
+            "Searches performed: 1\n2 drafts are ready for preview.\n\nDraft 1"
+        ))
 
     def test_duplicate_selection_is_rejected_before_drafting(self) -> None:
         self._return_news(_NEWS)
@@ -383,6 +385,10 @@ class SocialAgentTests(PublisherTestCase):
             self.assertEqual(main(), 130)
         send.assert_not_called()
         output = self.output.getvalue()
+        self.assertTrue(output.startswith(
+            "Searches performed: 1\n2 drafts are ready for preview.\n\nNetwork: X"
+        ))
+        self.assertEqual(output.count("2 drafts are ready for preview."), 1)
         self.assertIn(f"Network: X\nDraft 1 (article-1)\nPreview:\n{_BODY} #AI", output)
         self.assertIn(_SOURCE, output)
         self.assertIn("Declined. The draft was skipped.", output)

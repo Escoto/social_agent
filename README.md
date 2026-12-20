@@ -61,7 +61,7 @@ poetry run python -m social_agents
 
 Both previews use the same news settings, writing guidance, and draft checks. They contact Free News API and Codex. To send a post from the agent, use `--publish` and approve each draft in the terminal.
 
-The agent keeps articles from earlier searches and rejects repeat queries. It runs up to three searches by default. To change the limit, pass a positive number with `--max-searches`. At the end, the terminal shows the number of searches and why the agent stopped.
+The agent keeps articles from earlier searches and rejects repeat queries. It runs up to three searches by default. To change the limit, pass a positive number with `--max-searches`. The terminal reports the search count and drafting result before it shows any drafts.
 
 Use `--max-posts` to change the post limit. The agent can return an empty plan. It rejects a plan with duplicate article IDs, unknown IDs, or articles from recent X history. The writer receives one article at a time. The preview shows each article's source and validation result. The terminal still shows valid drafts if another draft fails.
 
@@ -78,20 +78,21 @@ flowchart LR
     Plan -->|Valid plan| Draft[Write and validate one draft per article]
     Plan -->|Empty plan| Report
     Plan -->|Invalid plan| Error[Report the error]
-    Draft --> Preview[Show each source and validation result]
+    Draft --> Ready[Show search count and draft count]
     Search -->|Search error| Error[Report the error]
     Decide -->|Invalid decision or provider error| Error
-    Preview -->|Preview mode| Report
-    Preview -->|Publish mode| Review[Review exact text and source for each valid X draft]
+    Ready -->|Preview mode| Preview[Show each source and validation result]
+    Ready -->|Publish mode| Review[Review exact text and source for each valid X draft]
     Review -->|Approved| Send[Send to X and record confirmed results]
     Review -->|Declined| Next{More drafts}
-    Review -->|Interrupted or end of input| Report
+    Review -->|Interrupted or end of input| Stop([Exit])
     Send -->|Confirmed or rejected| Next
-    Send -->|Unknown outcome or history error| Report
+    Send -->|Unknown outcome or history error| Stop
     Next -->|Yes| Review
-    Next -->|No| Report
+    Next -->|No| Stop
+    Preview --> Stop
     Error --> Report
-    Report --> Stop([Exit])
+    Report --> Stop
 ```
 
 </details>
