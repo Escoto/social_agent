@@ -1,42 +1,38 @@
 # Social Agent
 
-**Turn recent AI news into drafts for X and LinkedIn that you can review before you publish.**
+**Find AI news worth sharing. Draft for X and LinkedIn. Approve each post before it goes out.**
 
-Social Agent finds a story, drafts a short post with Codex, and shows the original article so you can check the facts. Use preview mode to try it without social network credentials. When you are ready to publish, you approve the exact text in the terminal.
+Social Agent is a command-line agent that searches recent AI news, writes with Codex, and shows each draft with its source. In one run, it can search again, create drafts for one or both networks, or stop when it finds nothing suitable.
 
-[Quick start](#quick-start) · [Provider profile](#provider-profile) · [Custom voice](#custom-voice) · [Publish](#publish-to-x) · [Contribute](#contribute)
+[Quick start](#quick-start) · [Provider profile](#provider-profile) · [Custom voice](#custom-voice) · [Publish](#publish) · [Releases](https://github.com/Escoto/social_agent/releases)
+
+- **See what the agent found.** Preview the articles returned by each search and the drafts the agent selects.
+- **Write for each network.** Draft a short take for X or explain what the story means to professional peers on LinkedIn. Set your own writing voice and topics.
+- **Review every send.** Approve each draft in the terminal. Check the local history for confirmed posts and see separate results for each network.
 
 ## Quick start
 
-You need Python 3.10 or later, Poetry 2.x, a signed-in Codex CLI, and a Free News API token. The optional LangGraph preview needs Python 3.11 or later. See [Poetry installation](https://python-poetry.org/docs/#installation), [Codex CLI setup](https://learn.chatgpt.com/docs/codex/cli), and [Free News API](https://freenewsapi.ai/).
+You need Python 3.11 or later for the LangGraph agent, Poetry 2.x, a signed-in Codex CLI, and a Free News API token. See [Poetry installation](https://python-poetry.org/docs/#installation), [Codex CLI setup](https://learn.chatgpt.com/docs/codex/cli), and [Free News API](https://freenewsapi.ai/).
 
-1. Clone the repository and install the project.
+1. Clone the repository and install the agent.
 
    ```bash
    git clone https://github.com/Escoto/social_agent.git
    cd social_agent
-   poetry install
+   poetry install --extras agent
    ```
 
-2. Create the [provider profile](#provider-profile) and set `TOKEN` in `[NEWSAPI]`.
+2. Create the [provider profile](#provider-profile) and set `TOKEN` in `[NEWSAPI]`. Preview only needs this news token and your Codex sign-in.
 
-3. Preview a post.
+3. Run one search and preview drafts for X and LinkedIn.
 
    ```bash
-   poetry run python -m post_creation
+   poetry run python -m social_agents --networks x linkedin --max-searches 1
    ```
 
-The preview lists the candidate articles before it shows the draft and source.
+The preview shows the search results, source link, exact draft, and validation status. The command exits when the run finishes.
 
-```text
-Preview:
-Example Lab released a smaller model for speech recognition on phones. #AI #SpeechRecognition
-
-Article source:
-https://example.org/news/speech-model
-```
-
-On Windows, Social Agent can also find the CLI bundled with the Codex desktop app. If PowerShell cannot find `poetry`, try `python -m poetry` in its place. Poetry uses separate virtual environments for Windows and WSL.
+On Windows, Social Agent can also find the CLI bundled with the Codex desktop app. If PowerShell cannot find `poetry`, use `python -m poetry`. Poetry uses separate virtual environments for Windows and WSL.
 
 ## Provider profile
 
@@ -61,22 +57,22 @@ AUTHOR_URN = urn:li:person:Example
 
 Replace the example values with your own. The preview commands and the interactive publisher use the same file. Only `[NEWSAPI]` is required for preview. Add the section for each network where you publish. The application reads provider credentials only from this file and reports any missing fields when it uses that section. Sign in to Codex CLI as usual.
 
-## Preview with LangGraph
-
-Install the optional agent to preview up to two drafts per run across X and LinkedIn. The agent starts with `NEWS_QUERY`, then decides whether to search again, select articles for the enabled networks, or stop. It can select the same article for both networks and write a separate post for each.
+## Run the agent
 
 ```bash
-poetry install --extras agent
 poetry run python -m social_agents
 ```
 
-Both previews use the same news settings, writing guidance, and draft checks. They contact Free News API and Codex. To send a post from the agent, use `--publish` and approve each draft in the terminal.
+The agent starts with `NEWS_QUERY` and can run up to three searches and prepare up to two drafts by default. It keeps candidates from earlier searches and rejects repeat queries. It can write separate drafts for X and LinkedIn from the same article. It checks each article against the recent history for its target network.
 
-The agent keeps articles from earlier searches and rejects repeat queries. It runs up to three searches by default. To change the limit, pass a positive number with `--max-searches`. Preview mode lists the usable articles after each search, even if the agent skips every article. The terminal reports the search count and drafting result before it shows any drafts.
+| Option | What it changes |
+| --- | --- |
+| `--networks x` or `--networks linkedin` | Limit the run to one network. Preview uses both networks by default. |
+| `--max-searches N` | Set the search limit. |
+| `--max-posts N` | Set the total draft limit. |
+| `--max-x-posts N` or `--max-linkedin-posts N` | Set the draft limit for a network. Each default is two. |
 
-Use `--networks x` or `--networks linkedin` to limit the preview to one network. `--max-posts` sets the total limit. `--max-x-posts` and `--max-linkedin-posts` set the limits for each network. All three limits default to two.
-
-The agent can return an empty plan. It rejects repeated article and network pairs, unknown article IDs, and articles in the recent history for that network. The writer receives one article at a time. Each preview shows the network, the source headline and summary when available, the source URL, the draft, and the validation result. Valid drafts still appear if another draft fails.
+Use `poetry run python -m social_agents --help` to see all options. On Python 3.10, install with `poetry install` and run `poetry run python -m post_creation` for a single X draft without LangGraph.
 
 <details>
 <summary>Agent workflow</summary>
@@ -163,38 +159,29 @@ Set these values in your environment or a local `.env` file.
 
 The older `FREENEWS_QUERY` setting also works. Environment values take precedence over `.env` for these settings.
 
-## Publish to X
+## Publish
+
+Fill in the [provider profile](#provider-profile) for each network where you publish. Run the command in an interactive terminal.
+
+```bash
+poetry run python -m social_agents --publish --networks x linkedin
+```
+
+Choose `--networks x` or `--networks linkedin` to publish to one network. Publish mode uses X by default. Review the network, source, and exact text of each valid draft. Type **`y`** or **`yes`** to approve it. Press **Enter** to skip it. Press **Ctrl+C** or end the input to stop the remaining sends.
+
+The summary reports each reviewed draft. Confirmed posts stay in history if another send fails. A rejected or unknown send sets exit status `1`. An unknown outcome pauses sends to that network. You can still review drafts for the other network.
+
+### Publish to X
 
 Fill in `[X_PROFILE]` for an X app and account with write access and available API credits. Set the optional `ACCOUNT_ID` to your numeric X user ID to record the account in history.
 
-Run this command in an interactive terminal to start the review.
+For a single X draft and approval prompt, run `poetry run python main.py`. X receives the approved text and one or two hashtags. The source URL stays in the terminal and local history.
 
-```bash
-poetry run python main.py
-```
-
-This command makes a fresh draft. Review the text and source, then type **`y`** or **`yes`** to publish, or press **Enter** to cancel. X receives the approved text, which can include verified mentions, and one or two hashtags. The source URL stays in the terminal and local history.
-
-To review and publish several drafts, run the agent with the same X credentials in an interactive terminal.
-
-```bash
-poetry run python -m social_agents --publish
-```
-
-Publish mode defaults to X. Approve each valid draft after you review the network, exact text, and source. Press **Enter** to decline the current draft. Press **Ctrl+C** or end the input to stop the remaining sends.
-
-## Publish to LinkedIn
+### Publish to LinkedIn
 
 In `[LINKEDIN_PROFILE]`, set `ACCESS_TOKEN` to a member OAuth token with `w_member_social` permission. Set `AUTHOR_URN` to the same member's person URN. The adapter sends a public text post to that profile. See [Share on LinkedIn](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin) and the [LinkedIn Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api).
 
 The adapter uses API version `202611` by default. Set `API_VERSION` in `[LINKEDIN_PROFILE]` to a supported version in `YYYYMM` format when needed. See [LinkedIn API versioning](https://learn.microsoft.com/en-us/linkedin/marketing/versioning).
-
-```bash
-poetry run python -m social_agents --publish --networks linkedin
-poetry run python -m social_agents --publish --networks x linkedin
-```
-
-In a combined run, each approval applies to the destination shown for that draft. The summary shows the result for each reviewed draft. A rejection on one network leaves any confirmed post on the other network in history. A rejected or unknown send sets exit status `1`. An unknown outcome pauses sends to that network. The operator can still review drafts for the other network.
 
 ### Review your publish history
 
