@@ -82,7 +82,7 @@ class PostCreationTests(PublisherTestCase):
     def test_preview_requires_profile_even_with_an_old_environment_token(self) -> None:
         self.profile_file.unlink()
         with patch.dict(os.environ, {"X_POSTING_FREENEWS_API_TOKEN": "unused-legacy-token"}):
-            with self.assertRaisesRegex(RuntimeError, r"Create ~/social_agent/\.profiles with a \[NEWSAPI\] section"):
+            with self.assertRaisesRegex(RuntimeError, r"Create ~/social_agent/\.social_agent with a \[NEWSAPI\] section"):
                 preview()
         self.news_call.assert_not_called()
         self.codex_call.assert_not_called()

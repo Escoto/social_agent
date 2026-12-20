@@ -16,7 +16,7 @@ class ProviderProfileTests(PublisherTestCase):
     def test_missing_section_identifies_the_section_and_file(self) -> None:
         self.write_profiles(NEWSAPI={"TOKEN": "example-news-token"})
 
-        with self.assertRaisesRegex(RuntimeError, r"Add a \[LINKEDIN_PROFILE\] section to ~/social_agent/\.profiles"):
+        with self.assertRaisesRegex(RuntimeError, r"Add a \[LINKEDIN_PROFILE\] section to ~/social_agent/\.social_agent"):
             load_profile("LINKEDIN_PROFILE", "ACCESS_TOKEN", "AUTHOR_URN")
 
     def test_invalid_ini_error_omits_file_contents(self) -> None:

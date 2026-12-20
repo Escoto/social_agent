@@ -13,8 +13,8 @@ You need Python 3.10 or later, Poetry 2.x, a signed-in Codex CLI, and a Free New
 1. Clone the repository and install the project.
 
    ```bash
-   git clone https://github.com/Escoto/social_posting.git
-   cd social_posting
+   git clone https://github.com/Escoto/social_agent.git
+   cd social_agent
    poetry install
    ```
 
@@ -40,7 +40,7 @@ On Windows, Social Posting can also find the CLI bundled with the Codex desktop 
 
 ## Provider profile
 
-Create the `social_agent` directory in your home directory. Save a UTF-8 INI file named `.profiles` in that directory. The file is `$HOME\social_agent\.profiles` in Windows PowerShell and `~/social_agent/.profiles` on Linux and WSL. Each operating system uses the home directory of the user who runs the command.
+Create the `social_agent` directory in your home directory. Save a UTF-8 INI file named `.social_agent` in that directory. The file is `$HOME\social_agent\.social_agent` in Windows PowerShell and `~/social_agent/.social_agent` on Linux and WSL. Each operating system uses the home directory of the user who runs the command. If you already have a `.profiles` file, rename it to `.social_agent`.
 
 ```ini
 [NEWSAPI]
@@ -140,7 +140,7 @@ The model gives exclusions priority over preferences. Shared writing guidance ap
 
 ### X mentions
 
-To enable mentions, save `x_mentions.json` in `~/social_agent/` next to `.profiles`. Add a full name and handle after you check the account against a trusted source.
+To enable mentions, save `x_mentions.json` in `~/social_agent/` next to `.social_agent`. Add a full name and handle after you check the account against a trusted source.
 
 ```json
 {
@@ -262,4 +262,4 @@ poetry run pytest -p no:cacheprovider
 
 On Ubuntu, you can also run `make test`. See [AGENTS.md](AGENTS.md) for the package layout and verification rules.
 
-Use [GitHub Issues](https://github.com/Escoto/social_posting/issues) to report a problem or suggest an improvement.
+Use [GitHub Issues](https://github.com/Escoto/social_agent/issues) to report a problem or suggest an improvement.

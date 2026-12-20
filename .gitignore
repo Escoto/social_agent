@@ -19,6 +19,7 @@
 *.env
 .envrc
 .profiles
+.social_agent
 .secrets
 secrets.*
 *.pem

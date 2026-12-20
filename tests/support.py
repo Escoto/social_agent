@@ -19,7 +19,7 @@ class PublisherTestCase(unittest.TestCase):
         self.history = directory / "log.jsonl"
         self.legacy_history = directory / "log.json"
         self.custom_voice = directory / "custom_voice.md"
-        self.profile_file = directory / "social_agent" / ".profiles"
+        self.profile_file = directory / "social_agent" / ".social_agent"
         self.profile_file.parent.mkdir()
         self.stack.enter_context(patch.object(Path, "home", return_value=directory))
         self.stack.enter_context(patch.multiple(

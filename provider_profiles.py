@@ -4,13 +4,14 @@ from configparser import ConfigParser, Error
 from pathlib import Path
 
 
-_LOCATION = "~/social_agent/.profiles"
+_PROFILE_PATH = Path("social_agent") / ".social_agent"
+_LOCATION = f"~/{_PROFILE_PATH.as_posix()}"
 
 
 def load_profile(section: str, *required: str, optional: tuple[str, ...] = ()) -> dict[str, str]:
     """Return only the requested keys from one section."""
     try:
-        path = Path.home() / "social_agent" / ".profiles"
+        path = Path.home() / _PROFILE_PATH
     except RuntimeError:
         raise RuntimeError(f"Could not find your home directory. Set up {_LOCATION}.") from None
 
