@@ -47,7 +47,7 @@
 
   <rect x="52" y="237" width="266" height="81" rx="10" class="node"/>
   <text x="70" y="261" class="small-heading">News settings</text>
-  <text x="70" y="282" class="mono">X_POSTING_FREENEWS_API_TOKEN</text>
+  <text x="70" y="282" class="mono">[NEWSAPI] in the profile file</text>
   <text x="70" y="302" class="mono">NEWS_QUERY defaults to AI</text>
   <path class="edge dashed" d="M318 276 H354"/>
   <path class="edge" d="M640 330 V366"/>
@@ -70,7 +70,7 @@
   <rect x="354" y="522" width="572" height="117" rx="12" class="node shared"/>
   <text x="376" y="551" class="heading">Validate and assemble the post</text>
   <text x="376" y="575" class="body">Check the source number and require 1 or 2 distinct, valid hashtags.</text>
-  <text x="376" y="594" class="body">Reject links, mentions, and drafts over 280 with hashtags included.</text>
+  <text x="376" y="594" class="body">Add verified mentions from the local list within the 280-character limit.</text>
   <text x="376" y="613" class="body">Block repeated text even if hashtags changed. A known link needs a reason.</text>
   <text x="376" y="632" class="mono">Output: (post_text, source_url)</text>
 
@@ -108,8 +108,8 @@
   <rect x="684" y="814" width="544" height="101" rx="12" class="node publish"/>
   <text x="706" y="843" class="heading">Publish through the social proxy</text>
   <text x="706" y="866" class="mono">post.post → social_proxy → X adapter → X API</text>
-  <text x="706" y="889" class="body">Save a pending record before the X adapter sends the draft text.</text>
-  <text x="706" y="908" class="body">The adapter reads the response and returns the result.</text>
+  <text x="706" y="889" class="body">Read [X_PROFILE] and save a pending record before the send.</text>
+  <text x="706" y="908" class="body">The adapter sends the text and returns the result.</text>
 
   <path class="join" d="M956 915 V936 H815 M956 936 H1097"/>
   <path class="edge" d="M815 936 V973"/>

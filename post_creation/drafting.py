@@ -24,6 +24,7 @@ from .prompts import (
     SELECTED_DRAFT_INSTRUCTIONS,
     SELECTED_DRAFT_SCHEMA,
 )
+from .x_mentions import article_mentions, insert_x_mentions, load_x_mentions
 
 
 POST_BODY_LIMIT = 280
@@ -92,8 +93,15 @@ def get_tweet(stories: str, *, drafter: LLMBackend | None = None) -> tuple[str, 
     recent_posts = load_recent_posts(network="x")
     recent_sources = recent_article_keys(recent_posts)
     articles = json.loads(stories)
-    for article in articles:
+    handles = load_x_mentions()
+    mentions_by_source = [
+        article_mentions(article["title"], article.get("summary", ""), handles) for article in articles
+    ]
+    for article, mentions in zip(articles, mentions_by_source):
         article["previously_posted"] = article_key(article["url"]) in recent_sources
+        article.pop("x_mention_names", None)
+        if mentions:
+            article["x_mention_names"] = list(mentions)
     context: dict[str, object] = {
         "articles": [
             {key: value for key, value in article.items() if key != "url"}
@@ -126,14 +134,14 @@ def get_tweet(stories: str, *, drafter: LLMBackend | None = None) -> tuple[str, 
         raise RuntimeError("The drafting backend returned an invalid draft.")
     if not 1 <= source_number <= len(articles):
         raise RuntimeError("The drafting backend chose a source outside the article list.")
-    body = _validate_body(body, recent_posts)
     article = articles[source_number - 1]
     if article["previously_posted"] and (
         not isinstance(revisit_reason, str) or not revisit_reason.strip()
     ):
         raise RuntimeError("The draft repeats a recent article without giving a new angle.")
 
-    return _add_hashtags(body, draft.get("hashtags"), drafter), article["url"]
+    mentions = mentions_by_source[source_number - 1]
+    return _finish_x_draft(body, draft.get("hashtags"), drafter, recent_posts, mentions), article["url"]
 
 
 def draft_selected_article(
@@ -147,11 +155,15 @@ def draft_selected_article(
     instructions = SELECTED_DRAFT_INSTRUCTIONS
     if custom_voice:
         instructions += "\n\n" + NETWORK_VOICE_INSTRUCTIONS
+    mentions = article_mentions(article.title, article.summary, load_x_mentions())
+    context = _selected_article_context(article)
+    if mentions:
+        context["x_mention_names"] = list(mentions)
     draft = _generate_draft(
         drafter,
         instructions=instructions,
         schema=SELECTED_DRAFT_SCHEMA,
-        context=_selected_article_context(article),
+        context=context,
         custom_voice=custom_voice,
     )
     if not isinstance(draft, dict) or set(draft) != {"body", "hashtags"}:
@@ -161,7 +173,7 @@ def draft_selected_article(
         raise NoSuitableStory("No suitable draft for this article.")
     if not isinstance(body, str):
         raise RuntimeError("The drafting backend returned an invalid draft.")
-    return _add_hashtags(_validate_body(body, recent_posts), hashtags, drafter)
+    return _finish_x_draft(body, hashtags, drafter, recent_posts, mentions)
 
 
 def _selected_article_context(article: Article) -> dict:
@@ -207,25 +219,37 @@ def draft_linkedin_article(
     return body
 
 
-def _validate_body(body: str, recent_posts: list[dict[str, str]]) -> str:
+def _finish_x_draft(
+    body: str, hashtags: object, drafter: LLMBackend, recent_posts: list[dict[str, str]], mentions: dict[str, str]
+) -> str:
     body = body.strip()
     if (
         not body
         or not body.isprintable()
         or "@" in body
+        or "＠" in body
         or contains_link(body)
         or re.search(r"(?<!\S)#[A-Za-z]", body)
     ):
         raise RuntimeError("The drafting backend returned an invalid post body.")
     if was_posted(body, recent_posts):
         raise RuntimeError("The draft repeats a recent post.")
-    return body
+    text = _add_hashtags(body, hashtags, drafter)
+    rendered = insert_x_mentions(text, mentions)
+    if rendered == text or _x_length(rendered) > POST_BODY_LIMIT:
+        return text
+    if was_posted(rendered, recent_posts):
+        raise RuntimeError("The draft repeats a recent post.")
+    return rendered
+
+
+def _x_length(text: str) -> int:
+    return sum(1 if char.isascii() else 2 for char in text)
 
 
 def _add_hashtags(body: str, hashtags: object, drafter: LLMBackend) -> str:
     # Reserve one space before the first tag. Valid tags contain only ASCII.
-    body_length = sum(1 if char.isascii() else 2 for char in body)
-    hashtag_budget = POST_BODY_LIMIT - body_length - 1
+    hashtag_budget = POST_BODY_LIMIT - _x_length(body) - 1
     if hashtag_budget < 2:
         raise RuntimeError("The draft is too long to fit even one hashtag.")
     if not _valid_hashtags(hashtags, hashtag_budget):

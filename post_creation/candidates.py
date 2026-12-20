@@ -1,17 +1,19 @@
 """Select and prepare candidates for this publisher."""
 
 import json
+import os
 from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
 
 from news_proxy import Article, NewsProxy, NewsQuery, NewsSettings
+from provider_profiles import load_profile
 
 from ._config import ENV_FILE
 
 
 DEFAULT_QUERY = "AI"
-FREENEWS_TOKEN_ENV = "X_POSTING_FREENEWS_API_TOKEN"
+_NEWS_OPTIONS = ("NEWS_QUERY", "FREENEWS_QUERY", "NEWS_SOURCES")
 
 
 class NoUsableArticles(RuntimeError):
@@ -19,12 +21,11 @@ class NoUsableArticles(RuntimeError):
 
 
 def news_settings() -> NewsSettings:
+    token = load_profile("NEWSAPI", "TOKEN")["TOKEN"]
+    local = dotenv_values(ENV_FILE)
     return NewsSettings(
-        dotenv_values(ENV_FILE),
-        environment_aliases={
-            "FREENEWS_API_KEY": FREENEWS_TOKEN_ENV,
-            "FREENEWS_API_TOKEN": FREENEWS_TOKEN_ENV,
-        },
+        values={**{name: local.get(name) for name in _NEWS_OPTIONS}, "FREENEWS_API_TOKEN": token},
+        environment={name: os.getenv(name, "") for name in _NEWS_OPTIONS},
     )
 
 

@@ -18,6 +18,7 @@
 !.env.example
 *.env
 .envrc
+.profiles
 .secrets
 secrets.*
 *.pem

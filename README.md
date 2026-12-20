@@ -4,7 +4,7 @@
 
 Social Posting finds a story, drafts a short post with Codex, and shows the original article so you can check the facts. Use preview mode to try it without social network credentials. When you are ready to publish, you approve the exact text in the terminal.
 
-[Quick start](#quick-start) · [Custom voice](#custom-voice) · [Publish](#publish-to-x) · [Contribute](#contribute)
+[Quick start](#quick-start) · [Provider profile](#provider-profile) · [Custom voice](#custom-voice) · [Publish](#publish-to-x) · [Contribute](#contribute)
 
 ## Quick start
 
@@ -18,19 +18,7 @@ You need Python 3.10 or later, Poetry 2.x, a signed-in Codex CLI, and a Free New
    poetry install
    ```
 
-2. Set your news token in the current terminal.
-
-   **PowerShell**
-
-   ```powershell
-   $env:X_POSTING_FREENEWS_API_TOKEN = "your-token"
-   ```
-
-   **Bash**
-
-   ```bash
-   export X_POSTING_FREENEWS_API_TOKEN="your-token"
-   ```
+2. Create the [provider profile](#provider-profile) and set `TOKEN` in `[NEWSAPI]`.
 
 3. Preview a post.
 
@@ -49,6 +37,29 @@ https://example.org/news/speech-model
 ```
 
 On Windows, Social Posting can also find the CLI bundled with the Codex desktop app. If PowerShell cannot find `poetry`, try `python -m poetry` in its place. Poetry uses separate virtual environments for Windows and WSL.
+
+## Provider profile
+
+Create the `social_agent` directory in your home directory. Save a UTF-8 INI file named `.profiles` in that directory. The file is `$HOME\social_agent\.profiles` in Windows PowerShell and `~/social_agent/.profiles` on Linux and WSL. Each operating system uses the home directory of the user who runs the command.
+
+```ini
+[NEWSAPI]
+TOKEN = your-free-news-api-token
+
+[X_PROFILE]
+CONSUMER_KEY = your-x-consumer-key
+CONSUMER_SECRET = your-x-consumer-secret
+ACCESS_TOKEN = your-x-access-token
+ACCESS_TOKEN_SECRET = your-x-access-token-secret
+# ACCOUNT_ID = 123456789
+
+[LINKEDIN_PROFILE]
+ACCESS_TOKEN = your-linkedin-member-token
+AUTHOR_URN = urn:li:person:Example
+# API_VERSION = 202611
+```
+
+Replace the example values with your own. The preview commands and the interactive publisher use the same file. Only `[NEWSAPI]` is required for preview. Add the section for each network where you publish. The application reads provider credentials only from this file and reports any missing fields when it uses that section. Sign in to Codex CLI as usual.
 
 ## Preview with LangGraph
 
@@ -72,7 +83,8 @@ The agent can return an empty plan. It rejects repeated article and network pair
 
 ```mermaid
 flowchart LR
-    Start([Start]) --> Search[Search for news and list the results in preview mode]
+    Start([Start]) --> NewsProfile[Read the news token from the provider profile]
+    NewsProfile --> Search[Search for news and list the results in preview mode]
     Search --> Decide{Model decision}
     Decide -->|New query within the limit| Search
     Decide -->|Article plan| Plan[Check article and network pairs, history, and limits]
@@ -85,7 +97,7 @@ flowchart LR
     Decide -->|Invalid decision or provider error| Error
     Ready -->|Preview mode| Preview[Show source note, network draft, and validation]
     Ready -->|Publish mode| Review[Review each valid draft for its network]
-    Review -->|Approved| Send[Send through the network adapter]
+    Review -->|Approved| Send[Read the network section and send through the adapter]
     Review -->|Declined| Next{More drafts}
     Review -->|Interrupted or end of input| Stop([Exit])
     Send -->|Confirmed| History[Record network, account, and post ID]
@@ -126,6 +138,18 @@ The built-in prompts set the style for each network. X opens with a direct take 
 
 The model gives exclusions priority over preferences. Shared writing guidance applies to both networks. If the matching network subsection gives different guidance, the model uses that subsection. The file is optional and Git ignores it.
 
+### X mentions
+
+To enable mentions, save `x_mentions.json` in `~/social_agent/` next to `.profiles`. Add a full name and handle after you check the account against a trusted source.
+
+```json
+{
+  "Example Person": "@exampleperson"
+}
+```
+
+When a full name appears in the source headline or summary and the draft, the app can insert its saved handle before it shows the preview. For people without a saved handle, the writer uses a first name when readers can identify the person. The app checks the local list and keeps the existing approval step.
+
 ### News and model settings
 
 Set these values in your environment or a local `.env` file.
@@ -137,18 +161,11 @@ Set these values in your environment or a local `.env` file.
 | `LLM_BACKEND` | `codex` | The drafting backend. Codex CLI is the built-in backend. |
 | `LLM_MODEL` | `gpt-6.2-sol` | The model that Codex uses. |
 
-The older `FREENEWS_QUERY` setting also works. Store credentials in environment variables.
+The older `FREENEWS_QUERY` setting also works. Environment values take precedence over `.env` for these settings.
 
 ## Publish to X
 
-Set these four environment variables for an X app and account with write access and available API credits.
-
-- `X_POSTING_CONSUMER_KEY`
-- `X_POSTING_CONSUMER_SECRET`
-- `X_POSTING_ACCESS_TOKEN`
-- `X_POSTING_ACCESS_TOKEN_SECRET`
-
-Set `X_POSTING_ACCOUNT_ID` to your numeric X user ID if you want to record the account in history.
+Fill in `[X_PROFILE]` for an X app and account with write access and available API credits. Set the optional `ACCOUNT_ID` to your numeric X user ID to record the account in history.
 
 Run this command in an interactive terminal to start the review.
 
@@ -156,7 +173,7 @@ Run this command in an interactive terminal to start the review.
 poetry run python main.py
 ```
 
-This command makes a fresh draft. Review the text and source, then type **`y`** or **`yes`** to publish, or press **Enter** to cancel. X receives the text and one or two hashtags. The source URL stays in the terminal and local history.
+This command makes a fresh draft. Review the text and source, then type **`y`** or **`yes`** to publish, or press **Enter** to cancel. X receives the approved text, which can include verified mentions, and one or two hashtags. The source URL stays in the terminal and local history.
 
 To review and publish several drafts, run the agent with the same X credentials in an interactive terminal.
 
@@ -168,9 +185,9 @@ Publish mode defaults to X. Approve each valid draft after you review the networ
 
 ## Publish to LinkedIn
 
-Set `LINKEDIN_POSTING_ACCESS_TOKEN` to a member OAuth token with `w_member_social` permission. Set `LINKEDIN_POSTING_AUTHOR_URN` to the member's person URN, such as `urn:li:person:Example`. The two values must refer to the same member. The adapter sends a public text post to that profile. See [Share on LinkedIn](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin) and the [LinkedIn Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api).
+In `[LINKEDIN_PROFILE]`, set `ACCESS_TOKEN` to a member OAuth token with `w_member_social` permission. Set `AUTHOR_URN` to the same member's person URN. The adapter sends a public text post to that profile. See [Share on LinkedIn](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin) and the [LinkedIn Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api).
 
-The adapter uses API version `202611` by default. Set `LINKEDIN_POSTING_API_VERSION` to a supported version in `YYYYMM` format when needed. See [LinkedIn API versioning](https://learn.microsoft.com/en-us/linkedin/marketing/versioning).
+The adapter uses API version `202611` by default. Set `API_VERSION` in `[LINKEDIN_PROFILE]` to a supported version in `YYYYMM` format when needed. See [LinkedIn API versioning](https://learn.microsoft.com/en-us/linkedin/marketing/versioning).
 
 ```bash
 poetry run python -m social_agents --publish --networks linkedin
@@ -204,7 +221,7 @@ The migration keeps the original text, dates, source URLs, and known IDs. It add
 ### If publishing fails
 
 - **HTTP 402** — Check your API credits in the [X Developer Console](https://console.x.com/).
-- **LinkedIn HTTP 401** — Renew the member access token.
+- **LinkedIn HTTP 401** — Renew the member access token and update `[LINKEDIN_PROFILE]`.
 - **Unknown result or failed history update** — Resolve the pending post before you publish to that network again.
 
 Wait for all publisher commands to exit. Show the pending post, then check the exact text and destination account. Use `--network x` for X or `--network linkedin` for LinkedIn.

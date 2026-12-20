@@ -17,18 +17,18 @@ _UNKNOWN = "LinkedIn may have accepted the post. Check the LinkedIn profile befo
 class LinkedInPlatform:
     """Send text to the authenticated member's LinkedIn profile."""
 
-    def __init__(self, environment: Mapping[str, str]) -> None:
-        token = environment.get("LINKEDIN_POSTING_ACCESS_TOKEN", "").strip()
-        author = environment.get("LINKEDIN_POSTING_AUTHOR_URN", "").strip()
-        version = environment.get("LINKEDIN_POSTING_API_VERSION", _API_VERSION).strip()
+    def __init__(self, settings: Mapping[str, str]) -> None:
+        token = settings.get("ACCESS_TOKEN", "").strip()
+        author = settings.get("AUTHOR_URN", "").strip()
+        version = settings.get("API_VERSION", _API_VERSION).strip()
         if not token:
-            raise SocialError("Set LINKEDIN_POSTING_ACCESS_TOKEN to a LinkedIn member access token.")
+            raise SocialError("Set ACCESS_TOKEN to a LinkedIn member access token.")
         if not token.isascii() or not token.isprintable() or any(ch.isspace() for ch in token):
-            raise SocialError("LINKEDIN_POSTING_ACCESS_TOKEN is not a valid bearer token.")
+            raise SocialError("Use a valid bearer token for ACCESS_TOKEN.")
         if not _PERSON_URN.fullmatch(author):
-            raise SocialError("Set LINKEDIN_POSTING_AUTHOR_URN to a LinkedIn person URN.")
+            raise SocialError("Set AUTHOR_URN to a LinkedIn person URN.")
         if not re.fullmatch(r"[0-9]{4}(?:0[1-9]|1[0-2])", version):
-            raise SocialError("Use YYYYMM for LINKEDIN_POSTING_API_VERSION.")
+            raise SocialError("Use YYYYMM for API_VERSION.")
         self.account_id: str | None = author
         self._headers = {
             "Authorization": f"Bearer {token}",

@@ -12,11 +12,9 @@ TOKEN_NAMES = ("FREENEWS_API_KEY", "FREENEWS_API_TOKEN")
 class FreeNewsSource:
     def __init__(self, settings: NewsSettings) -> None:
         self._api_key = settings.get(*TOKEN_NAMES)
-        self._token_names = " or ".join(dict.fromkeys(
-            settings.environment_aliases.get(name, name) for name in TOKEN_NAMES
-        ))
         if not self._api_key:
-            raise NewsError(f"Set {self._token_names} in the environment.")
+            names = " or ".join(dict.fromkeys(settings.environment_aliases.get(name, name) for name in TOKEN_NAMES))
+            raise NewsError(f"Set {names} before you search.")
 
     def search(self, query: NewsQuery) -> list[Article]:
         arguments = {
@@ -53,7 +51,7 @@ class FreeNewsSource:
                 envelope = json.load(response)
         except HTTPError as exc:
             advice = {
-                401: f"Check {self._token_names}.",
+                401: "Check the Free News API token.",
                 403: "Check whether your API key has access.",
                 429: "Try again after the rate limit resets.",
             }.get(exc.code, "Try again later.")

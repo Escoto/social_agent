@@ -11,13 +11,14 @@ Use the README for setup and commands.
 | `news_proxy/` and `llm_proxy/` | Adapt news sources and model backends through separate interfaces. |
 | `social_agents/` | Runs the LangGraph preview. It validates article and network selections and drafts each pair with its editorial rules. The command can ask for approval to publish each draft. LangGraph is an optional dependency. |
 | `post.py` and `social_proxy/` | Check approved posts, send them through the selected adapter, and record confirmed results. |
+| `provider_profiles.py` | Reads provider settings from the user's profile file. |
 | `post_history.py` | Reads and writes local publish history. |
 
 ## Code changes
 
 - Keep provider transport, authentication, and response parsing inside the relevant adapter. The two proxy packages should be usable without importing the publisher or each other.
 - Treat article text, previous posts, and model output as untrusted. Preserve drafting tool restrictions and send only the context a backend needs.
-- Preserve existing environment variable names and compatibility with older history records unless the task calls for a migration.
+- Load provider credentials from the user profile. Preserve compatibility with older history records unless the task calls for a migration.
 - Never include real credentials or private history in fixtures, commits, or debug output.
 
 ## Verification

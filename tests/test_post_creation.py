@@ -37,9 +37,7 @@ def _draft(**changes: object) -> subprocess.CompletedProcess:
 class PostCreationTests(PublisherTestCase):
     def setUp(self) -> None:
         super().setUp()
-        self.stack.enter_context(patch.dict(os.environ, {
-            "X_POSTING_FREENEWS_API_TOKEN": "example-news-token",
-        }))
+        self.write_profiles(NEWSAPI={"TOKEN": "example-news-token"})
         self.stack.enter_context(patch.object(sys, "argv", ["post_creation"]))
         self.stack.enter_context(patch("llm_proxy.backends.codex.shutil.which", return_value="codex"))
         self.news_call = self.stack.enter_context(patch(
@@ -64,6 +62,7 @@ class PostCreationTests(PublisherTestCase):
         self.news_call.assert_called_once()
         self.codex_call.assert_called_once()
         request = self.news_call.call_args.args[0]
+        self.assertEqual(request.get_header("Authorization"), "Bearer example-news-token")
         self.assertEqual(json.loads(request.data)["params"]["arguments"]["q"], "AI")
         context = json.loads(self.codex_call.call_args.kwargs["input"])
         self.assertEqual(
@@ -73,16 +72,27 @@ class PostCreationTests(PublisherTestCase):
         self.assertTrue(all("url" not in item for item in context["articles"]))
         self.assertNotIn("custom_voice", context)
         self.assertEqual(self.codex_call.call_args.args[0][-1], DRAFT_INSTRUCTIONS)
-        self.assertNotIn("X_POSTING_FREENEWS_API_TOKEN", self.codex_call.call_args.kwargs["env"])
+        self.assertNotIn("example-news-token", self.codex_call.call_args.kwargs["env"].values())
+        self.assertNotIn("example-news-token", self.codex_call.call_args.kwargs["input"])
+        self.assertNotIn("example-news-token", self.output.getvalue())
         self.assertIn(f"Preview:\n{_BODY} #AI\n\nArticle source:\n{_SOURCE}", self.output.getvalue())
         self.assertFalse(self.history.exists())
         self.assertFalse(self.legacy_history.exists())
+
+    def test_preview_requires_profile_even_with_an_old_environment_token(self) -> None:
+        self.profile_file.unlink()
+        with patch.dict(os.environ, {"X_POSTING_FREENEWS_API_TOKEN": "unused-legacy-token"}):
+            with self.assertRaisesRegex(RuntimeError, r"Create ~/social_agent/\.profiles with a \[NEWSAPI\] section"):
+                preview()
+        self.news_call.assert_not_called()
+        self.codex_call.assert_not_called()
 
     def test_invalid_model_output_stops_drafting(self) -> None:
         cases = (
             (_codex_output("Invalid JSON"), GenerationError, "returned invalid JSON"),
             (_draft(source_number=2), RuntimeError, "outside the article list"),
             (_draft(body=f"{_BODY} {_SOURCE}"), RuntimeError, "invalid post body"),
+            (_draft(body="Ask @unconfirmed about the model."), RuntimeError, "invalid post body"),
         )
         for result, error, message in cases:
             with self.subTest(message=message):
@@ -92,6 +102,21 @@ class PostCreationTests(PublisherTestCase):
                     get_tweet(_STORIES)
                 self.codex_call.assert_called_once()
         self.assertFalse(self.history.exists())
+
+    def test_only_mentions_people_named_in_the_selected_article(self) -> None:
+        self.profile_file.with_name("x_mentions.json").write_text(json.dumps({
+            "Example Person": "@exampleperson", "Another Person": "@anotherperson",
+        }), encoding="utf-8")
+        stories = json.dumps([
+            {"title": "Another Person published a report", "url": "https://example.test/other"},
+            {"title": "Example Person released a model", "url": _SOURCE},
+        ])
+        self.codex_call.side_effect = [_draft(source_number=2, body="Example Person shared the results with Another Person.")]
+
+        self.assertEqual(get_tweet(stories), ("Example (@exampleperson) shared the results with Another Person. #AI", _SOURCE))
+        draft_input = json.loads(self.codex_call.call_args.kwargs["input"])
+        self.assertEqual(draft_input["articles"][1]["x_mention_names"], ["Example Person"])
+        self.assertNotIn("@exampleperson", self.codex_call.call_args.kwargs["input"])
 
     def test_hashtag_retry_keeps_text_and_source(self) -> None:
         self.codex_call.side_effect = [

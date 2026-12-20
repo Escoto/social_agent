@@ -1,6 +1,5 @@
 import io
 import json
-import os
 from contextlib import redirect_stderr
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -40,15 +39,13 @@ class AgentDeliveryTests(PublisherTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.errors = self.stack.enter_context(redirect_stderr(io.StringIO()))
-        self.stack.enter_context(patch.dict(os.environ, {
-            "X_POSTING_CONSUMER_KEY": "example-key",
-            "X_POSTING_CONSUMER_SECRET": "example-secret",
-            "X_POSTING_ACCESS_TOKEN": "example-token",
-            "X_POSTING_ACCESS_TOKEN_SECRET": "example-token-secret",
-            "X_POSTING_ACCOUNT_ID": "789",
-            "LINKEDIN_POSTING_ACCESS_TOKEN": "example-linkedin-token",
-            "LINKEDIN_POSTING_AUTHOR_URN": _AUTHOR,
-        }))
+        self.write_profiles(
+            X_PROFILE={
+                "CONSUMER_KEY": "example-key", "CONSUMER_SECRET": "example-secret",
+                "ACCESS_TOKEN": "example-token", "ACCESS_TOKEN_SECRET": "example-token-secret", "ACCOUNT_ID": "789",
+            },
+            LINKEDIN_PROFILE={"ACCESS_TOKEN": "example-linkedin-token", "AUTHOR_URN": _AUTHOR},
+        )
         self.http = self.stack.enter_context(patch("requests.sessions.Session.request"))
         self.http.side_effect = AssertionError("Unexpected HTTP request")
 
@@ -76,6 +73,7 @@ class AgentDeliveryTests(PublisherTestCase):
         self.assertEqual(batch.finish(), 0)
         response_args = self.http.call_args
         self.assertEqual(response_args.kwargs["url"], "https://api.linkedin.com/rest/posts")
+        self.assertEqual(response_args.kwargs["headers"]["Authorization"], "Bearer example-linkedin-token")
         self.assertEqual(response_args.kwargs["json"]["author"], _AUTHOR)
         self.assertEqual(response_args.kwargs["json"]["commentary"], text.replace("(", r"\(").replace(")", r"\)"))
         self.assertEqual(response_args.kwargs["timeout"], (5, 30))
