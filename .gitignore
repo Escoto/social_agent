@@ -4,6 +4,8 @@
 # Local publishing files
 /log.json
 /log.jsonl
+/pending_x_post.json
+/.x_publish.lock
 /post_creation/custom_voice.md
 
 # ---------------------------------------------------------------

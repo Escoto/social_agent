@@ -138,7 +138,9 @@ class SocialAgentTests(PublisherTestCase):
         self.assertIn(f"Preview:\n{_BODY} #AI\n\nArticle source:\n{_SOURCE}", output)
         self.assertIn(f"Preview:\n{_SECOND_BODY} #AI\n\nArticle source:\n{_SECOND_SOURCE}", output)
         self.assertEqual(output.count("Validation: Valid"), 2)
-        self.assertIn("2 drafts are ready for preview.", output)
+        self.assertTrue(output.startswith(
+            "Searches performed: 1\n2 drafts are ready for preview.\n\nDraft 1"
+        ))
 
     def test_duplicate_selection_is_rejected_before_drafting(self) -> None:
         self._return_news(_NEWS)
@@ -358,3 +360,36 @@ class SocialAgentTests(PublisherTestCase):
         self.news_call.assert_called_once()
         self.codex_call.assert_not_called()
         self.assertEqual(self.errors.getvalue(), "Canceled.\n")
+
+    def test_publish_requires_a_terminal_before_starting_the_agent(self) -> None:
+        with patch.object(sys, "argv", ["social_agents", "--publish"]):
+            self.assertEqual(main(), 1)
+        self.news_call.assert_not_called()
+        self.codex_call.assert_not_called()
+        self.assertIn("Publishing requires an interactive terminal.", self.errors.getvalue())
+
+    def test_decline_and_interrupt_skip_remaining_drafts_without_sending(self) -> None:
+        self._return_news([*_NEWS, _SECOND_ARTICLE])
+        self.codex_call.side_effect = [
+            _decision("select", article_ids=("article-1", "article-2")),
+            _draft(),
+            _draft(body=_SECOND_BODY),
+        ]
+        with (
+            patch.object(sys, "argv", ["social_agents", "--publish"]),
+            patch.object(sys.stdin, "isatty", return_value=True),
+            patch.object(sys.stdout, "isatty", return_value=True),
+            patch("social_agents.publishing._approve_draft", side_effect=[False, EOFError]),
+            patch("social_agents.publishing._send_approved_draft") as send,
+        ):
+            self.assertEqual(main(), 130)
+        send.assert_not_called()
+        output = self.output.getvalue()
+        self.assertTrue(output.startswith(
+            "Searches performed: 1\n2 drafts are ready for preview.\n\nNetwork: X"
+        ))
+        self.assertEqual(output.count("2 drafts are ready for preview."), 1)
+        self.assertIn(f"Network: X\nDraft 1 (article-1)\nPreview:\n{_BODY} #AI", output)
+        self.assertIn(_SOURCE, output)
+        self.assertIn("Declined. The draft was skipped.", output)
+        self.assertIn("Canceled. The remaining drafts were skipped.", self.errors.getvalue())
