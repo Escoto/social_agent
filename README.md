@@ -52,7 +52,7 @@ On Windows, Social Posting can also find the CLI bundled with the Codex desktop 
 
 ## Preview with LangGraph
 
-Install the optional agent to preview up to two X drafts per run. The agent starts with `NEWS_QUERY`, then decides whether to search again, select articles, or stop.
+Install the optional agent to preview up to two drafts per run across X and LinkedIn. The agent starts with `NEWS_QUERY`, then decides whether to search again, select articles for the enabled networks, or stop. It can select the same article for both networks and write a separate post for each.
 
 ```bash
 poetry install --extras agent
@@ -63,7 +63,9 @@ Both previews use the same news settings, writing guidance, and draft checks. Th
 
 The agent keeps articles from earlier searches and rejects repeat queries. It runs up to three searches by default. To change the limit, pass a positive number with `--max-searches`. The terminal reports the search count and drafting result before it shows any drafts.
 
-Use `--max-posts` to change the post limit. The agent can return an empty plan. It rejects a plan with duplicate article IDs, unknown IDs, or articles from recent X history. The writer receives one article at a time. The preview shows each article's source and validation result. The terminal still shows valid drafts if another draft fails.
+Use `--networks x` or `--networks linkedin` to limit the preview to one network. `--max-posts` sets the total limit. `--max-x-posts` and `--max-linkedin-posts` set the limits for each network. All three limits default to two.
+
+The agent can return an empty plan. It rejects repeated article and network pairs, unknown article IDs, and articles in the recent history for that network. The writer receives one article at a time. Each preview shows the network, the source headline and summary when available, the source URL, the draft, and the validation result. Valid drafts still appear if another draft fails.
 
 <details>
 <summary>Agent workflow</summary>
@@ -73,16 +75,16 @@ flowchart LR
     Start([Start]) --> Search[Search for news and keep the results]
     Search --> Decide{Model decision}
     Decide -->|New query within the limit| Search
-    Decide -->|Article plan| Plan[Check article IDs, history, and post limit]
+    Decide -->|Article plan| Plan[Check article and network pairs, history, and limits]
     Decide -->|Stop or search limit reached| Report[Show search count and reason]
-    Plan -->|Valid plan| Draft[Write and validate one draft per article]
+    Plan -->|Valid plan| Draft[Write and validate one draft per article and network]
     Plan -->|Empty plan| Report
     Plan -->|Invalid plan| Error[Report the error]
     Draft --> Ready[Show search count and draft count]
     Search -->|Search error| Error[Report the error]
     Decide -->|Invalid decision or provider error| Error
-    Ready -->|Preview mode| Preview[Show each source and validation result]
-    Ready -->|Publish mode| Review[Review exact text and source for each valid X draft]
+    Ready -->|Preview mode| Preview[Show source note, network draft, and validation]
+    Ready -->|Publish mode| Review[Preview LinkedIn drafts and review each valid X draft]
     Review -->|Approved| Send[Send to X and record confirmed results]
     Review -->|Declined| Next{More drafts}
     Review -->|Interrupted or end of input| Stop([Exit])
@@ -99,7 +101,7 @@ flowchart LR
 
 ## Custom voice
 
-Create `post_creation/custom_voice.md` to tell the drafting model which stories to skip, which ones to prefer, and how to write in your voice. Use the three headings in this sample file.
+The built-in prompts set the style for each network. X opens with a direct take and supports it with a fact from the article. The writer can skip a story that offers no useful angle. LinkedIn explains why the story matters to professional peers. Use `post_creation/custom_voice.md` to tell the drafting model which stories to skip, which ones to prefer, and how to sound like you.
 
 ```markdown
 ## Topics to ignore
@@ -110,9 +112,15 @@ Create `post_creation/custom_voice.md` to tell the drafting model which stories 
 
 ## Writing voice
 - Use short sentences. Lead with the specific change.
+
+### X
+- Sound curious and direct. Skip stock openings.
+
+### LinkedIn
+- Explain what the change means for engineering teams.
 ```
 
-The model gives exclusions priority over preferences. The file is optional and Git ignores it.
+The model gives exclusions priority over preferences. Shared writing guidance applies to both networks. If the matching network subsection gives different guidance, the model uses that subsection. The file is optional and Git ignores it.
 
 ### News and model settings
 
@@ -150,7 +158,7 @@ To review and publish several drafts, run the agent with the same X credentials 
 poetry run python -m social_agents --publish
 ```
 
-Approve each valid draft after you review the network, exact text, and source. Press **Enter** to decline the current draft. Press **Ctrl+C** or end the input to stop the remaining sends. The agent reports each send result. An unknown outcome or a history error stops the batch.
+Publish mode defaults to X. Approve each valid X draft after you review the network, exact text, and source. Add `--networks x linkedin` to see LinkedIn previews during the same run. Press **Enter** to decline the current X draft. Press **Ctrl+C** or end the input to stop the remaining sends. The agent reports each send result. An unknown outcome or a history error stops the batch.
 
 ### Review your publish history
 

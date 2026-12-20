@@ -17,6 +17,10 @@ _BODY = "Example Lab released a smaller model."
 _SOURCE = "https://example.test/smaller-model"
 _SECOND_BODY = "Example Lab tested a new chip for model training."
 _SECOND_SOURCE = "https://example.test/ai-chip"
+_LINKEDIN_BODY = (
+    "What can smaller models change for teams with limited hardware?\n\n"
+    "Example Lab's release gives teams a new model to evaluate on their existing devices."
+)
 _HISTORY_SOURCE = "https://example.test/older-model"
 _NEWS = [{"title": _BODY, "url": _SOURCE}]
 _SECOND_ARTICLE = {"title": _SECOND_BODY, "url": _SECOND_SOURCE}
@@ -30,9 +34,14 @@ def _codex_response(payload: dict) -> subprocess.CompletedProcess:
 
 
 def _decision(
-    action: str, *, query: str | None = None, article_ids: tuple[str, ...] = ()
+    action: str, *, query: str | None = None, article_ids: tuple[str, ...] = (),
+    selections: tuple[tuple[str, str], ...] = (),
 ) -> subprocess.CompletedProcess:
-    return _codex_response({"action": action, "query": query, "article_ids": article_ids})
+    planned = [
+        {"article_id": article_id, "network": network}
+        for article_id, network in (selections or tuple((article_id, "x") for article_id in article_ids))
+    ]
+    return _codex_response({"action": action, "query": query, "selections": planned})
 
 
 def _draft(**changes: object) -> subprocess.CompletedProcess:
@@ -75,14 +84,19 @@ class SocialAgentTests(PublisherTestCase):
         self.news_call.side_effect = responses
 
     def test_preview_uses_one_search_and_shows_the_validated_draft(self) -> None:
-        self._return_news(_NEWS)
+        repeated_summary = "  " + _BODY.upper().replace(" ", "  ") + "  "
+        self._return_news([{**_NEWS[0], "description": repeated_summary}])
         self.codex_call.side_effect = [_decision("select", article_ids=("article-1",)), _draft()]
 
         self.assertEqual(main(), 0)
 
         self.news_call.assert_called_once()
         decision, draft = self.codex_call.call_args_list
-        self.assertIn(f"Preview:\n{_BODY} #AI\n\nArticle source:\n{_SOURCE}", self.output.getvalue())
+        self.assertIn(
+            f"Network: X\nDraft 1 (article-1)\n\nActual Note:\n{_BODY}\n\n"
+            f"Source:\n{_SOURCE}\n\nPreview:\n{_BODY} #AI",
+            self.output.getvalue(),
+        )
         self.assertIn("Validation: Valid", self.output.getvalue())
         self.assertIn("Searches performed: 1", self.output.getvalue())
         self.assertNotIn(_SOURCE, decision.kwargs["input"])
@@ -135,19 +149,81 @@ class SocialAgentTests(PublisherTestCase):
             self.assertNotIn("url", context["article"])
             self.assertEqual(context["custom_voice"], voice)
         output = self.output.getvalue()
-        self.assertIn(f"Preview:\n{_BODY} #AI\n\nArticle source:\n{_SOURCE}", output)
-        self.assertIn(f"Preview:\n{_SECOND_BODY} #AI\n\nArticle source:\n{_SECOND_SOURCE}", output)
+        self.assertIn(f"Source:\n{_SOURCE}\n\nPreview:\n{_BODY} #AI", output)
+        self.assertIn(f"Source:\n{_SECOND_SOURCE}\n\nPreview:\n{_SECOND_BODY} #AI", output)
         self.assertEqual(output.count("Validation: Valid"), 2)
         self.assertTrue(output.startswith(
-            "Searches performed: 1\n2 drafts are ready for preview.\n\nDraft 1"
+            "Searches performed: 1\n2 drafts are ready for preview.\n\nNetwork: X\nDraft 1"
         ))
+
+    def test_routes_two_articles_to_different_networks(self) -> None:
+        summary = "The research team ran the tests on its own hardware."
+        self._return_news([*_NEWS, {**_SECOND_ARTICLE, "description": summary}])
+        self.codex_call.side_effect = [
+            _decision("select", selections=(("article-1", "x"), ("article-2", "linkedin"))),
+            _draft(),
+            _codex_response({"body": _SECOND_BODY}),
+        ]
+        self.assertEqual(main(), 0)
+        plan, x_writer, linkedin_writer = self.codex_call.call_args_list
+        profiles = json.loads(plan.kwargs["input"])["enabled_networks"]
+        self.assertEqual(set(profiles), {"x", "linkedin"})
+        self.assertNotEqual(profiles["x"]["guidance"], profiles["linkedin"]["guidance"])
+        self.assertIn("source-backed implication", profiles["x"]["guidance"])
+        self.assertIn("Open with a short, direct statement of your take.", x_writer.args[0][-1])
+        self.assertIn("Save questions for later", x_writer.args[0][-1])
+        self.assertIn("what the reader gains beyond the headline", x_writer.args[0][-1])
+        self.assertIn("Just read that Meta plans to", x_writer.args[0][-1])
+        self.assertIn("#meta for Meta", x_writer.args[0][-1])
+        self.assertIn("professional peers", linkedin_writer.args[0][-1])
+        self.assertNotIn("#meta for Meta", linkedin_writer.args[0][-1])
+        self.assertEqual(json.loads(linkedin_writer.kwargs["input"])["article"]["title"], _SECOND_BODY)
+        self.assertIn(
+            f"Network: LinkedIn\nDraft 2 (article-2)\n\nActual Note:\n{_SECOND_BODY}\n{summary}\n\n"
+            f"Source:\n{_SECOND_SOURCE}\n\nPreview:\n{_SECOND_BODY}",
+            self.output.getvalue(),
+        )
+
+    def test_same_article_can_have_a_separate_draft_for_each_network(self) -> None:
+        self._return_news(_NEWS)
+        self.codex_call.side_effect = [
+            _decision("select", selections=(("article-1", "x"), ("article-1", "linkedin"))),
+            _draft(),
+            _codex_response({"body": _LINKEDIN_BODY}),
+        ]
+        self.assertEqual(main(), 0)
+        output = self.output.getvalue()
+        self.assertEqual(output.count(f"Source:\n{_SOURCE}"), 2)
+        self.assertEqual(output.count("Validation: Valid"), 2)
+        self.assertIn(f"Preview:\n{_BODY} #AI", output)
+        self.assertIn(f"Preview:\n{_LINKEDIN_BODY}", output)
+
+    def test_disabled_network_is_rejected(self) -> None:
+        self._return_news(_NEWS)
+        self.codex_call.side_effect = [
+            _decision("select", selections=(("article-1", "linkedin"),)),
+        ]
+        with patch.object(sys, "argv", ["social_agents", "--networks", "x"]):
+            self.assertEqual(main(), 1)
+        self.codex_call.assert_called_once()
+        self.assertIn("network that is not enabled", self.errors.getvalue())
+
+    def test_network_post_limit_applies_within_total_limit(self) -> None:
+        self._return_news([*_NEWS, _SECOND_ARTICLE])
+        self.codex_call.side_effect = [
+            _decision("select", selections=(("article-1", "linkedin"), ("article-2", "linkedin"))),
+        ]
+        with patch.object(sys, "argv", ["social_agents", "--max-linkedin-posts", "1"]):
+            self.assertEqual(main(), 1)
+        self.codex_call.assert_called_once()
+        self.assertIn("The plan exceeds the LinkedIn post limit of 1.", self.errors.getvalue())
 
     def test_duplicate_selection_is_rejected_before_drafting(self) -> None:
         self._return_news(_NEWS)
         self.codex_call.side_effect = [_decision("select", article_ids=("article-1", "article-1"))]
         self.assertEqual(main(), 1)
         self.codex_call.assert_called_once()
-        self.assertIn("The plan contains a duplicate article ID.", self.errors.getvalue())
+        self.assertIn("The plan contains a duplicate article and network selection.", self.errors.getvalue())
 
     def test_excessive_plan_is_rejected_before_drafting(self) -> None:
         third = {"title": "Example Lab shared a benchmark.", "url": "https://example.test/benchmark"}
@@ -173,8 +249,17 @@ class SocialAgentTests(PublisherTestCase):
         self.assertEqual(main(), 1)
         self.codex_call.assert_called_once()
         context = json.loads(self.codex_call.call_args.kwargs["input"])
-        self.assertTrue(context["articles"][0]["previously_posted"])
+        self.assertEqual(context["articles"][0]["previously_posted_on"], ["x"])
         self.assertIn("The plan contains an article from recent X history.", self.errors.getvalue())
+
+    def test_recent_x_source_is_still_available_for_linkedin(self) -> None:
+        self._return_news([{"title": _BODY, "url": _HISTORY_SOURCE}])
+        self.codex_call.side_effect = [
+            _decision("select", selections=(("article-1", "linkedin"),)),
+            _codex_response({"body": _LINKEDIN_BODY}),
+        ]
+        self.assertEqual(main(), 0)
+        self.assertIn("Validation: Valid", self.output.getvalue())
 
     def test_one_invalid_draft_does_not_discard_the_valid_draft(self) -> None:
         self._return_news([*_NEWS, _SECOND_ARTICLE])
@@ -186,10 +271,10 @@ class SocialAgentTests(PublisherTestCase):
         self.assertEqual(main(), 1)
         self.assertEqual(self.codex_call.call_count, 3)
         output = self.output.getvalue()
-        self.assertIn(f"Article source:\n{_SOURCE}\nValidation: Failed", output)
+        self.assertIn(f"Source:\n{_SOURCE}\n\nValidation: Failed", output)
         self.assertIn("The drafting backend returned an invalid post body.", output)
         self.assertNotIn(f"Preview:\n{_BODY}", output)
-        self.assertIn(f"Preview:\n{_SECOND_BODY} #AI\n\nArticle source:\n{_SECOND_SOURCE}", output)
+        self.assertIn(f"Source:\n{_SECOND_SOURCE}\n\nPreview:\n{_SECOND_BODY} #AI", output)
         self.assertIn("One draft is ready for preview.", self.errors.getvalue())
 
     def test_repeated_post_text_is_rejected_within_the_run(self) -> None:
@@ -225,9 +310,10 @@ class SocialAgentTests(PublisherTestCase):
         ]
         self.assertEqual(main(), 0)
         repair_input = json.loads(self.codex_call.call_args.kwargs["input"])
+        self.assertIn("#meta for Meta", self.codex_call.call_args.args[0][-1])
         self.assertEqual(set(repair_input), {"draft", "max_hashtag_characters"})
         self.assertEqual(repair_input["draft"], _BODY)
-        self.assertIn(f"Preview:\n{_BODY} #Models\n\nArticle source:\n{_SOURCE}", self.output.getvalue())
+        self.assertIn(f"Source:\n{_SOURCE}\n\nPreview:\n{_BODY} #Models", self.output.getvalue())
 
     def test_empty_search_can_lead_to_another_search(self) -> None:
         self._return_news([], _NEWS)
@@ -263,7 +349,7 @@ class SocialAgentTests(PublisherTestCase):
         self.assertEqual([article["article_id"] for article in second["articles"]], ["article-1", "article-2"])
         self.assertEqual(first["articles"][0], second["articles"][0])
         self.assertEqual(draft["article"]["title"], _BODY)
-        self.assertIn(f"Article source:\n{_SOURCE}\n", self.output.getvalue())
+        self.assertIn(f"Source:\n{_SOURCE}\n", self.output.getvalue())
 
     def test_agent_stops_after_three_searches_when_a_fourth_is_requested(self) -> None:
         self._return_news(_NEWS, [], [])
@@ -351,7 +437,7 @@ class SocialAgentTests(PublisherTestCase):
         self.codex_call.side_effect = [_decision("select", article_ids=("article-1",)), _draft(source_number=2)]
         self.assertEqual(main(), 1)
         self.assertIn("The drafting backend returned an invalid draft.", self.output.getvalue())
-        self.assertIn(f"Article source:\n{_SOURCE}\nValidation: Failed", self.output.getvalue())
+        self.assertIn(f"Source:\n{_SOURCE}\n\nValidation: Failed", self.output.getvalue())
         self.assertNotIn("Preview:", self.output.getvalue())
 
     def test_cancel_stops_the_agent(self) -> None:
@@ -367,6 +453,24 @@ class SocialAgentTests(PublisherTestCase):
         self.news_call.assert_not_called()
         self.codex_call.assert_not_called()
         self.assertIn("Publishing requires an interactive terminal.", self.errors.getvalue())
+
+    def test_linkedin_stays_in_preview_in_publish_mode(self) -> None:
+        self._return_news(_NEWS)
+        self.codex_call.side_effect = [
+            _decision("select", selections=(("article-1", "linkedin"),)),
+            _codex_response({"body": _LINKEDIN_BODY}),
+        ]
+        with (
+            patch.object(sys, "argv", ["social_agents", "--publish", "--networks", "x", "linkedin"]),
+            patch.object(sys.stdin, "isatty", return_value=True),
+            patch.object(sys.stdout, "isatty", return_value=True),
+            patch("social_agents.publishing._approve_draft") as approve,
+            patch("social_agents.publishing._send_approved_draft") as send,
+        ):
+            self.assertEqual(main(), 0)
+        approve.assert_not_called()
+        send.assert_not_called()
+        self.assertIn("LinkedIn is preview only.", self.output.getvalue())
 
     def test_decline_and_interrupt_skip_remaining_drafts_without_sending(self) -> None:
         self._return_news([*_NEWS, _SECOND_ARTICLE])
@@ -389,7 +493,8 @@ class SocialAgentTests(PublisherTestCase):
             "Searches performed: 1\n2 drafts are ready for preview.\n\nNetwork: X"
         ))
         self.assertEqual(output.count("2 drafts are ready for preview."), 1)
-        self.assertIn(f"Network: X\nDraft 1 (article-1)\nPreview:\n{_BODY} #AI", output)
+        self.assertIn("Network: X\nDraft 1 (article-1)\n\nActual Note:", output)
+        self.assertIn(f"Preview:\n{_BODY} #AI", output)
         self.assertIn(_SOURCE, output)
         self.assertIn("Declined. The draft was skipped.", output)
         self.assertIn("Canceled. The remaining drafts were skipped.", self.errors.getvalue())

@@ -9,7 +9,7 @@ Use the README for setup and commands.
 | `main.py` | Runs the interactive publisher. It displays the draft and asks for approval before it calls `post()`. |
 | `post_creation/` | Prepares candidate articles, defines the drafting prompts and response schemas, and validates the draft. If the hashtags are invalid, it allows one retry and keeps the draft text and source. |
 | `news_proxy/` and `llm_proxy/` | Adapt news sources and model backends through separate interfaces. |
-| `social_agents/` | Runs the LangGraph preview. It validates search decisions and article plans, then drafts each selected article. The command can ask for approval to publish each draft. LangGraph is an optional dependency. |
+| `social_agents/` | Runs the LangGraph preview. It validates article and network selections and drafts each pair with its editorial rules. The command can ask for approval to publish X drafts. LangGraph is an optional dependency. |
 | `post.py` and `social_proxy/` | Check the approved post and send it through the X adapter. |
 | `post_history.py` | Reads and writes local publish history. |
 
