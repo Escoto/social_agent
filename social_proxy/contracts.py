@@ -23,9 +23,12 @@ class PublishResult:
     status: PublishStatus
     post_id: str | None = None
     message: str = ""
+    interrupted: bool = False
 
 
 class SocialPlatform(Protocol):
+    account_id: str | None
+
     def publish(self, request: PublishRequest) -> PublishResult:
         """Send one post and report the result."""
         ...

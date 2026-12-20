@@ -43,7 +43,8 @@ def create_drafter() -> LLMProxy:
     environment = {
         key: value
         for key, value in os.environ.items()
-        if key.upper() not in secret_names and not key.upper().startswith("X_POSTING_")
+        if key.upper() not in secret_names
+        and not key.upper().startswith(("X_POSTING_", "LINKEDIN_POSTING_"))
     }
     return LLMProxy(
         backend=os.getenv("LLM_BACKEND") or settings.get("LLM_BACKEND"),
@@ -88,7 +89,7 @@ def get_tweet(stories: str, *, drafter: LLMBackend | None = None) -> tuple[str, 
     """Return the post text and the selected article URL separately."""
     if drafter is None:
         drafter = create_drafter()
-    recent_posts = load_recent_posts()
+    recent_posts = load_recent_posts(network="x")
     recent_sources = recent_article_keys(recent_posts)
     articles = json.loads(stories)
     for article in articles:

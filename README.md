@@ -1,10 +1,10 @@
 # Social Posting
 
-**Turn recent AI news into an X post you can review before you publish.**
+**Turn recent AI news into drafts for X and LinkedIn that you can review before you publish.**
 
-Social Posting finds a story, drafts a short post with Codex, and shows the original article so you can check the facts. Use a preview to try it without X credentials. When you are ready to publish, you approve the exact text in the terminal.
+Social Posting finds a story, drafts a short post with Codex, and shows the original article so you can check the facts. Use preview mode to try it without social network credentials. When you are ready to publish, you approve the exact text in the terminal.
 
-[Quick start](#quick-start) · [Custom voice](#custom-voice) · [Publish to X](#publish-to-x) · [Contribute](#contribute)
+[Quick start](#quick-start) · [Custom voice](#custom-voice) · [Publish](#publish-to-x) · [Contribute](#contribute)
 
 ## Quick start
 
@@ -61,7 +61,7 @@ poetry run python -m social_agents
 
 Both previews use the same news settings, writing guidance, and draft checks. They contact Free News API and Codex. To send a post from the agent, use `--publish` and approve each draft in the terminal.
 
-The agent keeps articles from earlier searches and rejects repeat queries. It runs up to three searches by default. To change the limit, pass a positive number with `--max-searches`. The terminal reports the search count and drafting result before it shows any drafts.
+The agent keeps articles from earlier searches and rejects repeat queries. It runs up to three searches by default. To change the limit, pass a positive number with `--max-searches`. Preview mode lists the usable articles after each search, even if the agent skips every article. The terminal reports the search count and drafting result before it shows any drafts.
 
 Use `--networks x` or `--networks linkedin` to limit the preview to one network. `--max-posts` sets the total limit. `--max-x-posts` and `--max-linkedin-posts` set the limits for each network. All three limits default to two.
 
@@ -72,7 +72,7 @@ The agent can return an empty plan. It rejects repeated article and network pair
 
 ```mermaid
 flowchart LR
-    Start([Start]) --> Search[Search for news and keep the results]
+    Start([Start]) --> Search[Search for news and list the results in preview mode]
     Search --> Decide{Model decision}
     Decide -->|New query within the limit| Search
     Decide -->|Article plan| Plan[Check article and network pairs, history, and limits]
@@ -84,14 +84,18 @@ flowchart LR
     Search -->|Search error| Error[Report the error]
     Decide -->|Invalid decision or provider error| Error
     Ready -->|Preview mode| Preview[Show source note, network draft, and validation]
-    Ready -->|Publish mode| Review[Preview LinkedIn drafts and review each valid X draft]
-    Review -->|Approved| Send[Send to X and record confirmed results]
+    Ready -->|Publish mode| Review[Review each valid draft for its network]
+    Review -->|Approved| Send[Send through the network adapter]
     Review -->|Declined| Next{More drafts}
     Review -->|Interrupted or end of input| Stop([Exit])
-    Send -->|Confirmed or rejected| Next
-    Send -->|Unknown outcome or history error| Stop
+    Send -->|Confirmed| History[Record network, account, and post ID]
+    History --> Next
+    Send -->|Rejected| Next
+    Send -->|Unknown outcome or history error| Pending[Pause sends to that network]
+    Pending --> Next
     Next -->|Yes| Review
-    Next -->|No| Stop
+    Next -->|No| Summary[Show results by draft and network]
+    Summary --> Stop
     Preview --> Stop
     Error --> Report
     Report --> Stop
@@ -144,6 +148,8 @@ Set these four environment variables for an X app and account with write access 
 - `X_POSTING_ACCESS_TOKEN`
 - `X_POSTING_ACCESS_TOKEN_SECRET`
 
+Set `X_POSTING_ACCOUNT_ID` to your numeric X user ID if you want to record the account in history.
+
 Run this command in an interactive terminal to start the review.
 
 ```bash
@@ -158,39 +164,66 @@ To review and publish several drafts, run the agent with the same X credentials 
 poetry run python -m social_agents --publish
 ```
 
-Publish mode defaults to X. Approve each valid X draft after you review the network, exact text, and source. Add `--networks x linkedin` to see LinkedIn previews during the same run. Press **Enter** to decline the current X draft. Press **Ctrl+C** or end the input to stop the remaining sends. The agent reports each send result. An unknown outcome or a history error stops the batch.
+Publish mode defaults to X. Approve each valid draft after you review the network, exact text, and source. Press **Enter** to decline the current draft. Press **Ctrl+C** or end the input to stop the remaining sends.
+
+## Publish to LinkedIn
+
+Set `LINKEDIN_POSTING_ACCESS_TOKEN` to a member OAuth token with `w_member_social` permission. Set `LINKEDIN_POSTING_AUTHOR_URN` to the member's person URN, such as `urn:li:person:Example`. The two values must refer to the same member. The adapter sends a public text post to that profile. See [Share on LinkedIn](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin) and the [LinkedIn Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api).
+
+The adapter uses API version `202611` by default. Set `LINKEDIN_POSTING_API_VERSION` to a supported version in `YYYYMM` format when needed. See [LinkedIn API versioning](https://learn.microsoft.com/en-us/linkedin/marketing/versioning).
+
+```bash
+poetry run python -m social_agents --publish --networks linkedin
+poetry run python -m social_agents --publish --networks x linkedin
+```
+
+In a combined run, each approval applies to the destination shown for that draft. The summary shows the result for each reviewed draft. A rejection on one network leaves any confirmed post on the other network in history. A rejected or unknown send sets exit status `1`. An unknown outcome pauses sends to that network. The operator can still review drafts for the other network.
 
 ### Review your publish history
 
 ```bash
 poetry run python post_history.py
 poetry run python post_history.py --limit 50
+poetry run python post_history.py --network linkedin
+poetry run python post_history.py --network all
 ```
 
-The first command shows the latest 15 posts. Each successful publication adds the time, text, source URL, network, and X post ID to `log.jsonl`. Records without a network count as X posts. Draft selection and similar-text checks use the latest 15 records. Before a send, the publisher also checks the full history for the same text. Keep any old `log.json` as a backup after migration. Git ignores the history files, the pending post file, and `.env`.
+The first command shows the latest 15 X posts. Each confirmed publication adds a schema version, time, exact text, source URL, network, account ID when known, and provider post ID to `log.jsonl`. Records without a network count as X posts. The publisher checks confirmed text for the destination before it sends again.
+
+### Backfill older history
+
+Use the first command to see how many records need an update. Use the second command to back up and update the archive.
+
+```bash
+poetry run python post_history.py --migrate-history dry-run
+poetry run python post_history.py --migrate-history apply
+```
+
+The migration keeps the original text, dates, source URLs, and known IDs. It adds X as the network for records without one. Unknown values stay empty. The backup contains the original bytes and stays in the local `.history-backups/` directory. The migration keeps any original `log.json`. Git ignores history, backups, pending post files, and `.env`.
 
 ### If publishing fails
 
 - **HTTP 402** — Check your API credits in the [X Developer Console](https://console.x.com/).
-- **Unknown result or failed history update** — Resolve the pending post before you publish again.
+- **LinkedIn HTTP 401** — Renew the member access token.
+- **Unknown result or failed history update** — Resolve the pending post before you publish to that network again.
 
-Wait for all publisher commands to exit. Show the pending post, then check the exact text in your X account.
-
-```bash
-poetry run python post_history.py --pending-x-post
-```
-
-If X accepted the post, record its verified ID. Substitute the actual numeric ID for `POST_ID`.
+Wait for all publisher commands to exit. Show the pending post, then check the exact text and destination account. Use `--network x` for X or `--network linkedin` for LinkedIn.
 
 ```bash
-poetry run python post_history.py --resolve-x-post POST_ID
+poetry run python post_history.py --network linkedin --pending-post
 ```
 
-If you verified that X did not accept the post, clear the record with `poetry run python post_history.py --resolve-x-post absent`. Resolve the record only after you confirm the outcome.
+If the network accepted the post, record its verified ID. Substitute the numeric X post ID or the full LinkedIn post URN for `POST_ID`.
+
+```bash
+poetry run python post_history.py --network linkedin --resolve-post POST_ID
+```
+
+If you verified that the network did not accept the post, pass `absent` in place of `POST_ID`. Resolve the record only after you confirm the outcome.
 
 ## How it works
 
-The preview commands and the publisher share candidate preparation and draft validation. Separate adapters handle news retrieval, model requests, and X publishing.
+The preview commands and the publisher share candidate preparation and draft validation. Separate adapters handle news retrieval, model requests, and delivery to X and LinkedIn.
 
 <details>
 <summary>Publisher workflow</summary>

@@ -14,6 +14,11 @@ class XPlatform:
     """Send text to X with OAuth 1.0a user authentication."""
 
     def __init__(self, environment: Mapping[str, str]) -> None:
+        self.account_id = environment.get("X_POSTING_ACCOUNT_ID", "").strip() or None
+        if self.account_id is not None and not (
+            self.account_id.isascii() and self.account_id.isdecimal()
+        ):
+            raise SocialError("X_POSTING_ACCOUNT_ID must be a numeric X user ID.")
         credentials = {
             field: environment.get(f"X_POSTING_{field.upper()}", "").strip()
             for field in _CREDENTIALS
@@ -39,7 +44,9 @@ class XPlatform:
                     PublishStatus.REJECTED, message=f"X rejected the post (HTTP {status})."
                 )
             return PublishResult(PublishStatus.UNKNOWN, message=f"HTTP {status}. {_UNKNOWN_MESSAGE}")
-        except (tweepy.TweepyException, RequestException, KeyboardInterrupt):
+        except KeyboardInterrupt:
+            return PublishResult(PublishStatus.UNKNOWN, message=_UNKNOWN_MESSAGE, interrupted=True)
+        except (tweepy.TweepyException, RequestException):
             return PublishResult(PublishStatus.UNKNOWN, message=_UNKNOWN_MESSAGE)
         except (AttributeError, TypeError, ValueError):
             # Tweepy can raise these errors when it reads a malformed error response.

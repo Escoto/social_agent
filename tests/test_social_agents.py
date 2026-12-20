@@ -63,6 +63,8 @@ class SocialAgentTests(PublisherTestCase):
         self.stack.enter_context(patch.dict(os.environ, {
             "X_POSTING_FREENEWS_API_TOKEN": "example-news-token",
             "X_POSTING_ACCESS_TOKEN": "example-x-token",
+            "LINKEDIN_POSTING_ACCESS_TOKEN": "example-linkedin-token",
+            "LINKEDIN_POSTING_AUTHOR_URN": "urn:li:person:Example",
             "LANGSMITH_TRACING": "true",
             "LANGSMITH_API_KEY": "example-tracing-token",
         }))
@@ -106,6 +108,9 @@ class SocialAgentTests(PublisherTestCase):
         self.assertNotIn("example-news-token", codex_options["input"])
         self.assertNotIn("X_POSTING_FREENEWS_API_TOKEN", codex_options["env"])
         self.assertNotIn("X_POSTING_ACCESS_TOKEN", codex_options["env"])
+        self.assertNotIn("LINKEDIN_POSTING_ACCESS_TOKEN", codex_options["env"])
+        self.assertNotIn("LINKEDIN_POSTING_AUTHOR_URN", codex_options["env"])
+        self.assertNotIn("example-linkedin-token", decision.kwargs["input"])
         command = decision.args[0]
         self.assertIn("read-only", command)
         self.assertIn("shell_tool", command)
@@ -121,14 +126,18 @@ class SocialAgentTests(PublisherTestCase):
         self.codex_call.assert_called_once()
         context = json.loads(self.codex_call.call_args.kwargs["input"])
         self.assertEqual(context["custom_voice"], voice.strip())
-        self.assertEqual(self.output.getvalue(), "Searches performed: 1\nNo suitable article to preview.\n")
+        self.assertEqual(
+            self.output.getvalue(),
+            f"Search 1 results (1 usable)\n  article-1  {_BODY} (example.test)\n    {_SOURCE}\n\n"
+            "Searches performed: 1\nNo suitable article to preview.\n",
+        )
 
     def test_empty_plan_stops_without_writing_a_draft(self) -> None:
         self._return_news(_NEWS)
         self.codex_call.side_effect = [_decision("select")]
         self.assertEqual(main(), 0)
         self.codex_call.assert_called_once()
-        self.assertEqual(self.output.getvalue(), "Searches performed: 1\nNo suitable article to preview.\n")
+        self.assertTrue(self.output.getvalue().endswith("Searches performed: 1\nNo suitable article to preview.\n"))
 
     def test_two_valid_drafts_use_only_their_own_source(self) -> None:
         voice = "## Writing voice\n- Use short sentences."
@@ -152,9 +161,8 @@ class SocialAgentTests(PublisherTestCase):
         self.assertIn(f"Source:\n{_SOURCE}\n\nPreview:\n{_BODY} #AI", output)
         self.assertIn(f"Source:\n{_SECOND_SOURCE}\n\nPreview:\n{_SECOND_BODY} #AI", output)
         self.assertEqual(output.count("Validation: Valid"), 2)
-        self.assertTrue(output.startswith(
-            "Searches performed: 1\n2 drafts are ready for preview.\n\nNetwork: X\nDraft 1"
-        ))
+        self.assertTrue(output.startswith("Search 1 results (2 usable)\n"))
+        self.assertIn("Searches performed: 1\n2 drafts are ready for preview.\n\nNetwork: X\nDraft 1", output)
 
     def test_routes_two_articles_to_different_networks(self) -> None:
         summary = "The research team ran the tests on its own hardware."
@@ -349,7 +357,10 @@ class SocialAgentTests(PublisherTestCase):
         self.assertEqual([article["article_id"] for article in second["articles"]], ["article-1", "article-2"])
         self.assertEqual(first["articles"][0], second["articles"][0])
         self.assertEqual(draft["article"]["title"], _BODY)
-        self.assertIn(f"Source:\n{_SOURCE}\n", self.output.getvalue())
+        output = self.output.getvalue()
+        self.assertIn("Search 2 results (2 usable)\n  article-1  Repeat item (example.test)", output)
+        self.assertIn("  article-2  Example Lab updated a chip. (example.test)", output)
+        self.assertIn(f"Source:\n{_SOURCE}\n", output)
 
     def test_agent_stops_after_three_searches_when_a_fourth_is_requested(self) -> None:
         self._return_news(_NEWS, [], [])
@@ -366,7 +377,9 @@ class SocialAgentTests(PublisherTestCase):
             for call in self.codex_call.call_args_list
         ]
         self.assertEqual(remaining, [2, 1, 0])
-        self.assertEqual(self.output.getvalue(), "Searches performed: 3\nThe search limit was reached.\n")
+        self.assertTrue(self.output.getvalue().endswith(
+            "Search 3 results (0 usable)\n\nSearches performed: 3\nThe search limit was reached.\n"
+        ))
 
     def test_agent_can_select_an_article_after_the_last_allowed_search(self) -> None:
         self._return_news(_NEWS)
@@ -430,7 +443,8 @@ class SocialAgentTests(PublisherTestCase):
         self.news_call.assert_called_once()
         self.codex_call.assert_called_once()
         self.assertIn("Codex CLI exited with code 1", self.errors.getvalue())
-        self.assertEqual(self.output.getvalue(), "")
+        self.assertIn("Search 1 results (1 usable)", self.output.getvalue())
+        self.assertNotIn("Preview:", self.output.getvalue())
 
     def test_invalid_draft_returns_failure(self) -> None:
         self._return_news(_NEWS)
@@ -454,7 +468,7 @@ class SocialAgentTests(PublisherTestCase):
         self.codex_call.assert_not_called()
         self.assertIn("Publishing requires an interactive terminal.", self.errors.getvalue())
 
-    def test_linkedin_stays_in_preview_in_publish_mode(self) -> None:
+    def test_linkedin_requires_its_own_approval_in_publish_mode(self) -> None:
         self._return_news(_NEWS)
         self.codex_call.side_effect = [
             _decision("select", selections=(("article-1", "linkedin"),)),
@@ -464,13 +478,13 @@ class SocialAgentTests(PublisherTestCase):
             patch.object(sys, "argv", ["social_agents", "--publish", "--networks", "x", "linkedin"]),
             patch.object(sys.stdin, "isatty", return_value=True),
             patch.object(sys.stdout, "isatty", return_value=True),
-            patch("social_agents.publishing._approve_draft") as approve,
+            patch("social_agents.publishing._approve_draft", return_value=False) as approve,
             patch("social_agents.publishing._send_approved_draft") as send,
         ):
             self.assertEqual(main(), 0)
-        approve.assert_not_called()
+        approve.assert_called_once_with("linkedin")
         send.assert_not_called()
-        self.assertIn("LinkedIn is preview only.", self.output.getvalue())
+        self.assertIn("Draft 1 (LinkedIn): Declined", self.output.getvalue())
 
     def test_decline_and_interrupt_skip_remaining_drafts_without_sending(self) -> None:
         self._return_news([*_NEWS, _SECOND_ARTICLE])
