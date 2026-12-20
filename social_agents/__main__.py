@@ -2,6 +2,7 @@ import argparse
 import sys
 
 from . import DEFAULT_POST_LIMIT, DEFAULT_SEARCH_LIMIT
+from .networks import NETWORKS
 
 
 def _positive_int(value: str) -> int:
@@ -15,13 +16,22 @@ def _positive_int(value: str) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Preview X posts with LangGraph.")
+    parser = argparse.ArgumentParser(description="Preview posts for X and LinkedIn with LangGraph.")
     parser.add_argument(
         "--max-searches",
         type=_positive_int,
         default=DEFAULT_SEARCH_LIMIT,
         help="Maximum number of news searches (default: %(default)s).",
     )
+    parser.add_argument(
+        "--networks", nargs="+", choices=tuple(NETWORKS),
+        help="Networks to include. Preview defaults to both. Publish mode defaults to X.",
+    )
+    for network, profile in NETWORKS.items():
+        parser.add_argument(
+            f"--max-{network}-posts", type=_positive_int, default=DEFAULT_POST_LIMIT,
+            help=f"Maximum {profile.name} drafts (default: %(default)s).",
+        )
     parser.add_argument(
         "--max-posts",
         type=_positive_int,
@@ -36,7 +46,7 @@ def main() -> int:
         return 1
 
     try:
-        from .graph import preview_x_posts
+        from .graph import preview_posts
     except ModuleNotFoundError as exc:
         if exc.name != "langgraph":
             raise
@@ -47,7 +57,12 @@ def main() -> int:
         return 1
 
     try:
-        result = preview_x_posts(max_searches=args.max_searches, max_posts=args.max_posts)
+        networks = args.networks or (("x",) if args.publish else tuple(NETWORKS))
+        result = preview_posts(
+            max_searches=args.max_searches,
+            max_posts=args.max_posts,
+            network_limits={name: getattr(args, f"max_{name}_posts") for name in networks},
+        )
     except KeyboardInterrupt:
         print("Canceled.", file=sys.stderr)
         return 130

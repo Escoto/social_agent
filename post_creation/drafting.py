@@ -18,6 +18,9 @@ from .prompts import (
     DRAFT_SCHEMA,
     HASHTAG_INSTRUCTIONS,
     HASHTAG_SCHEMA,
+    LINKEDIN_DRAFT_INSTRUCTIONS,
+    LINKEDIN_DRAFT_SCHEMA,
+    NETWORK_VOICE_INSTRUCTIONS,
     SELECTED_DRAFT_INSTRUCTIONS,
     SELECTED_DRAFT_SCHEMA,
 )
@@ -140,19 +143,14 @@ def draft_selected_article(
     custom_voice: str,
 ) -> str:
     """Draft one article. Keep its source URL and recent posts in the application."""
-    context = {
-        "article": {
-            "title": article.title,
-            "summary": article.summary,
-            "publisher": article.publisher,
-            "published_at": article.published_at,
-        },
-    }
+    instructions = SELECTED_DRAFT_INSTRUCTIONS
+    if custom_voice:
+        instructions += "\n\n" + NETWORK_VOICE_INSTRUCTIONS
     draft = _generate_draft(
         drafter,
-        instructions=SELECTED_DRAFT_INSTRUCTIONS,
+        instructions=instructions,
         schema=SELECTED_DRAFT_SCHEMA,
-        context=context,
+        context=_selected_article_context(article),
         custom_voice=custom_voice,
     )
     if not isinstance(draft, dict) or set(draft) != {"body", "hashtags"}:
@@ -163,6 +161,49 @@ def draft_selected_article(
     if not isinstance(body, str):
         raise RuntimeError("The drafting backend returned an invalid draft.")
     return _add_hashtags(_validate_body(body, recent_posts), hashtags, drafter)
+
+
+def _selected_article_context(article: Article) -> dict:
+    return {"article": {
+        "title": article.title,
+        "summary": article.summary,
+        "publisher": article.publisher,
+        "published_at": article.published_at,
+    }}
+
+
+def draft_linkedin_article(
+    article: Article,
+    *,
+    drafter: LLMBackend,
+    recent_posts: list[dict[str, str]],
+    custom_voice: str,
+) -> str:
+    instructions = LINKEDIN_DRAFT_INSTRUCTIONS
+    if custom_voice:
+        instructions += "\n\n" + NETWORK_VOICE_INSTRUCTIONS
+    draft = _generate_draft(
+        drafter, instructions=instructions, schema=LINKEDIN_DRAFT_SCHEMA,
+        context=_selected_article_context(article), custom_voice=custom_voice,
+    )
+    if not isinstance(draft, dict) or set(draft) != {"body"}:
+        raise RuntimeError("The drafting backend returned an invalid LinkedIn draft.")
+    body = draft["body"]
+    if body is None:
+        raise NoSuitableStory("No suitable draft for this article.")
+    if not isinstance(body, str):
+        raise RuntimeError("The drafting backend returned an invalid LinkedIn draft.")
+    body = body.strip()
+    if (
+        not body
+        or len(body) > 1500
+        or any(not char.isprintable() and char != "\n" for char in body)
+        or contains_link(body)
+    ):
+        raise RuntimeError("The drafting backend returned an invalid LinkedIn post body.")
+    if was_posted(body, recent_posts):
+        raise RuntimeError("The draft repeats a recent post.")
+    return body
 
 
 def _validate_body(body: str, recent_posts: list[dict[str, str]]) -> str:

@@ -1,3 +1,4 @@
+from collections import Counter
 from dataclasses import dataclass
 from typing import Literal, TypedDict
 
@@ -13,19 +14,20 @@ from post_creation.candidates import (
 from post_creation.drafting import (
     NoSuitableStory,
     create_drafter,
-    draft_selected_article,
     read_custom_voice,
 )
 from post_history import ArticleKey, article_key, load_recent_posts, recent_article_keys, was_posted
 
 from . import DEFAULT_POST_LIMIT, DEFAULT_SEARCH_LIMIT
-from .decisions import Search, Select, choose_action, query_key
+from .decisions import Search, Select, Selection, choose_action, query_key
+from .networks import NETWORKS
 
 
 @dataclass(frozen=True)
 class DraftPreview:
     article_id: str
-    source_url: str
+    network: str
+    article: Article
     status: Literal["valid", "skipped", "failed"]
     text: str | None = None
     reason: str = ""
@@ -43,7 +45,7 @@ class PreviewState(TypedDict, total=False):
     query: str
     queries: list[str]
     articles: dict[str, Article]
-    selected_ids: tuple[str, ...]
+    selections: tuple[Selection, ...]
     result: PreviewResult
 
 
@@ -65,41 +67,58 @@ def _after_search(state: PreviewState) -> Literal["decide", "__end__"]:
 def _after_decision(state: PreviewState) -> Literal["search", "write_drafts", "__end__"]:
     if "result" in state:
         return END
-    return "write_drafts" if "selected_ids" in state else "search"
+    return "write_drafts" if "selections" in state else "search"
 
 
 def _plan_error(
-    article_ids: tuple[str, ...],
+    selections: tuple[Selection, ...],
     articles: dict[str, Article],
-    recent_sources: set[ArticleKey],
+    recent_sources: dict[str, set[ArticleKey]],
     max_posts: int,
+    network_limits: dict[str, int],
 ) -> str | None:
-    if len(article_ids) > max_posts:
+    if len(selections) > max_posts:
         return f"The plan exceeds the post limit of {max_posts}."
-    if len(set(article_ids)) != len(article_ids):
-        return "The plan contains a duplicate article ID."
-    for identifier in article_ids:
-        if identifier not in articles:
+    if len(set(selections)) != len(selections):
+        return "The plan contains a duplicate article and network selection."
+    for selection in selections:
+        if selection.network not in network_limits:
+            return "The plan contains a network that is not enabled."
+        if selection.article_id not in articles:
             return "The plan contains an unknown article ID."
-        if article_key(articles[identifier].url) in recent_sources:
-            return "The plan contains an article from recent X history."
+        if article_key(articles[selection.article_id].url) in recent_sources[selection.network]:
+            return f"The plan contains an article from recent {NETWORKS[selection.network].name} history."
+    for network, count in Counter(item.network for item in selections).items():
+        if count > network_limits[network]:
+            return f"The plan exceeds the {NETWORKS[network].name} post limit of {network_limits[network]}."
     return None
 
 
-def preview_x_posts(
-    *, max_searches: int = DEFAULT_SEARCH_LIMIT, max_posts: int = DEFAULT_POST_LIMIT
+def preview_posts(
+    *, max_searches: int = DEFAULT_SEARCH_LIMIT, max_posts: int = DEFAULT_POST_LIMIT,
+    network_limits: dict[str, int] | None = None,
 ) -> PreviewResult:
     if max_searches < 1:
         raise ValueError("The search limit must be at least one.")
     if max_posts < 1:
         raise ValueError("The post limit must be at least one.")
+    if network_limits is None:
+        network_limits = dict.fromkeys(NETWORKS, DEFAULT_POST_LIMIT)
+    if not network_limits or any(name not in NETWORKS or limit < 1 for name, limit in network_limits.items()):
+        raise ValueError("Select known networks with positive post limits.")
 
     try:
         settings = news_settings()
         model = create_drafter()
         custom_voice = read_custom_voice()
-        recent_posts = load_recent_posts()
-        recent_sources = recent_article_keys(recent_posts)
+        history = load_recent_posts()
+        recent_posts = {
+            network: [entry for entry in history if entry.get("network", "x") == network]
+            for network in network_limits
+        }
+        recent_sources = {
+            network: recent_article_keys(entries) for network, entries in recent_posts.items()
+        }
     except RuntimeError as exc:
         return PreviewResult(0, str(exc), failed=True)
 
@@ -124,13 +143,20 @@ def preview_x_posts(
                     "summary": article.summary,
                     "publisher": article.publisher,
                     "published_at": article.published_at,
-                    "previously_posted": article_key(article.url) in recent_sources,
+                    "previously_posted_on": [
+                        network for network, sources in recent_sources.items()
+                        if article_key(article.url) in sources
+                    ],
                 }
                 for identifier, article in articles.items()
             ],
             "queries": state["queries"],
             "searches_remaining": remaining,
             "max_posts": max_posts,
+            "enabled_networks": {
+                name: {"max_posts": limit, "guidance": NETWORKS[name].selection_guidance}
+                for name, limit in network_limits.items()
+            },
         }
         if custom_voice:
             context["custom_voice"] = custom_voice
@@ -148,35 +174,36 @@ def preview_x_posts(
             return {"query": decision.query}
 
         if isinstance(decision, Select):
-            reason = _plan_error(decision.article_ids, articles, recent_sources, max_posts)
+            reason = _plan_error(decision.selections, articles, recent_sources, max_posts, network_limits)
             if reason:
                 return {"result": PreviewResult(searches, reason, failed=True)}
-            if decision.article_ids:
-                return {"selected_ids": decision.article_ids}
+            if decision.selections:
+                return {"selections": decision.selections}
 
         return {"result": PreviewResult(searches, "No suitable article to preview.")}
 
     def write_drafts(state: PreviewState) -> PreviewState:
         searches = len(state["queries"])
         drafts: list[DraftPreview] = []
-        valid_posts: list[dict[str, str]] = []
-        for article_id in state["selected_ids"]:
+        valid_posts: dict[str, list[dict[str, str]]] = {name: [] for name in network_limits}
+        for selection in state["selections"]:
+            article_id, network = selection.article_id, selection.network
             article = state["articles"][article_id]
             try:
-                text = draft_selected_article(
-                    article, drafter=model, recent_posts=recent_posts, custom_voice=custom_voice
+                text = NETWORKS[network].writer(
+                    article, drafter=model, recent_posts=recent_posts[network], custom_voice=custom_voice
                 )
-                if was_posted(text, valid_posts):
+                if was_posted(text, valid_posts[network]):
                     raise RuntimeError("The draft repeats another draft in this run.")
             except NoSuitableStory as exc:
-                drafts.append(DraftPreview(article_id, article.url, "skipped", reason=str(exc)))
+                drafts.append(DraftPreview(article_id, network, article, "skipped", reason=str(exc)))
             except RuntimeError as exc:
-                drafts.append(DraftPreview(article_id, article.url, "failed", reason=str(exc)))
+                drafts.append(DraftPreview(article_id, network, article, "failed", reason=str(exc)))
             else:
-                valid_posts.append({"post": text})
-                drafts.append(DraftPreview(article_id, article.url, "valid", text=text))
+                valid_posts[network].append({"post": text})
+                drafts.append(DraftPreview(article_id, network, article, "valid", text=text))
 
-        ready = len(valid_posts)
+        ready = sum(map(len, valid_posts.values()))
         if ready == 0:
             reason = "No drafts are ready for preview."
         elif ready == 1:
